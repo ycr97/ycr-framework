@@ -1,7 +1,7 @@
 package com.ycr.framework.web.handler;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.ycr.framework.core.model.R;
 import com.ycr.framework.web.autoconfigure.WebResponseProperties;
 import org.springframework.core.MethodParameter;
@@ -63,7 +63,7 @@ public class UnifiedResponseBodyAdvice implements ResponseBodyAdvice<Object> {
             response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
             try {
                 return objectMapper.writeValueAsString(wrapped);
-            } catch (JsonProcessingException e) {
+            } catch (JacksonException e) {
                 throw new IllegalStateException("Failed to serialize unified response", e);
             }
         }

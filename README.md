@@ -1,6 +1,6 @@
 # YCR Framework
 
-YCR Framework 是基于 Spring Boot 3.x 的企业级 starter 集合。当前重点能力包括统一响应、全局异常、上下文透传、认证、安全工具、MyBatis-Plus 增强和字段加密。
+本兼容分支使用 Java 21 和 Spring Boot 4.1，仅构建 M0 所需的 Stable Starter。下面的原框架文档索引也包含未迁移模块。M0 的制品清单、完整验证命令与证据见 [Boot 4.1 M0 验证](docs/ci.md) 和 [M0 评审记录](docs/boot41-m0-review.md)。
 
 模块按 `stable` / `experimental` 管理兼容边界。DDD、Business、SDK、CRUD 当前为实验性扩展，
 不进入默认生产底座依赖，详见 [模块成熟度与兼容边界](docs/module-maturity.md)。
@@ -32,7 +32,7 @@ YCR Framework 是基于 Spring Boot 3.x 的企业级 starter 集合。当前重�
 
 <dependency>
     <groupId>com.ycr.framework</groupId>
-    <artifactId>ycr-starter-encrypt</artifactId>
+    <artifactId>ycr-starter-data-mp</artifactId>
     <version>${ycr-framework.version}</version>
 </dependency>
 ```
@@ -56,7 +56,7 @@ YCR Framework 是基于 Spring Boot 3.x 的企业级 starter 集合。当前重�
 ## 使用文档
 
 **基础**
-- [持续集成与生产方言矩阵](docs/ci.md)
+- [Boot 4.1 M0 验证](docs/ci.md)
 - [仓库结构与模块边界](docs/architecture/repository-structure.md)
 - [0.9.0-RC5 至 1.0 GA 路线与遗留项](docs/roadmap-0.9.0-RC5-to-1.0.md)
 - [0.9.0-RC4 发布说明](docs/release-notes-0.9.0-RC4.md)

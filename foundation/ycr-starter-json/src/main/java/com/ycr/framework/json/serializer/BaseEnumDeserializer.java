@@ -1,21 +1,17 @@
 package com.ycr.framework.json.serializer;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.core.ObjectCodec;
-import com.fasterxml.jackson.core.TreeNode;
-import com.fasterxml.jackson.databind.BeanProperty;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JsonDeserializer;
-import com.fasterxml.jackson.databind.JsonMappingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.deser.ContextualDeserializer;
 import com.ycr.framework.core.enums.BaseEnum;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
+import tools.jackson.databind.BeanProperty;
+import tools.jackson.databind.DatabindException;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ValueDeserializer;
 
-import java.io.IOException;
 import java.util.Objects;
 
-public class BaseEnumDeserializer extends JsonDeserializer<BaseEnum<?>> implements ContextualDeserializer {
+public class BaseEnumDeserializer extends ValueDeserializer<BaseEnum<?>> {
 
     private final Class<? extends BaseEnum<?>> enumClass;
 
@@ -28,7 +24,7 @@ public class BaseEnumDeserializer extends JsonDeserializer<BaseEnum<?>> implemen
     }
 
     @Override
-    public BaseEnum<?> deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
+    public BaseEnum<?> deserialize(JsonParser p, DeserializationContext ctxt) {
         if (p.currentToken() == null) {
             p.nextToken();
         }
@@ -36,28 +32,26 @@ public class BaseEnumDeserializer extends JsonDeserializer<BaseEnum<?>> implemen
             return null;
         }
         if (enumClass == null) {
-            throw JsonMappingException.from(p, "BaseEnumDeserializer requires a target enum type");
+            return ctxt.reportInputMismatch(this, "BaseEnumDeserializer requires a target enum type");
         }
 
-        ObjectCodec codec = p.getCodec();
-        ObjectMapper objectMapper = codec instanceof ObjectMapper mapper ? mapper : new ObjectMapper();
-        TreeNode treeNode = codec == null ? objectMapper.readTree(p) : codec.readTree(p);
+        JsonNode treeNode = ctxt.readTree(p);
 
         for (BaseEnum<?> enumConstant : enumClass.getEnumConstants()) {
             Object enumValue = enumConstant.getValue();
-            Object candidate = convertValue(objectMapper, treeNode, enumValue);
+            Object candidate = convertValue(ctxt, treeNode, enumValue);
             if (Objects.equals(enumValue, candidate)) {
                 return enumConstant;
             }
         }
 
-        throw JsonMappingException.from(p,
-                "Cannot deserialize value " + treeNode + " to enum " + enumClass.getName());
+        return ctxt.reportInputMismatch(enumClass, "Cannot deserialize value %s to enum %s",
+                treeNode, enumClass.getName());
     }
 
     @Override
-    public JsonDeserializer<?> createContextual(DeserializationContext ctxt, BeanProperty property)
-            throws JsonMappingException {
+    public ValueDeserializer<?> createContextual(DeserializationContext ctxt, BeanProperty property)
+            throws DatabindException {
         if (enumClass != null) {
             return this;
         }
@@ -78,13 +72,13 @@ public class BaseEnumDeserializer extends JsonDeserializer<BaseEnum<?>> implemen
         return this;
     }
 
-    private Object convertValue(ObjectMapper objectMapper, TreeNode treeNode, Object enumValue) {
+    private Object convertValue(DeserializationContext ctxt, JsonNode treeNode, Object enumValue) {
         if (enumValue == null) {
             return null;
         }
         try {
-            return objectMapper.convertValue(treeNode, enumValue.getClass());
-        } catch (IllegalArgumentException ex) {
+            return ctxt.readTreeAsValue(treeNode, enumValue.getClass());
+        } catch (DatabindException ex) {
             return null;
         }
     }

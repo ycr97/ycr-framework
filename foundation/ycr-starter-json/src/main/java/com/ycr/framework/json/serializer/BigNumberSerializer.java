@@ -1,13 +1,12 @@
 package com.ycr.framework.json.serializer;
 
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.databind.JsonSerializer;
-import com.fasterxml.jackson.databind.SerializerProvider;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.databind.ValueSerializer;
+import tools.jackson.databind.SerializationContext;
 
-import java.io.IOException;
 import java.math.BigInteger;
 
-public class BigNumberSerializer extends JsonSerializer<Number> {
+public class BigNumberSerializer extends ValueSerializer<Number> {
 
     public static final BigNumberSerializer INSTANCE = new BigNumberSerializer();
 
@@ -17,7 +16,7 @@ public class BigNumberSerializer extends JsonSerializer<Number> {
     private static final BigInteger JS_SAFE_INTEGER_MIN_BIG = BigInteger.valueOf(JS_SAFE_INTEGER_MIN);
 
     @Override
-    public void serialize(Number value, JsonGenerator gen, SerializerProvider serializers) throws IOException {
+    public void serialize(Number value, JsonGenerator gen, SerializationContext serializers) {
         if (value == null) {
             gen.writeNull();
             return;

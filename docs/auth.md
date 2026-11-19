@@ -13,7 +13,7 @@
 </dependency>
 ```
 
-该组合 Starter 传递引入 `ycr-starter-security`、`ycr-starter-context` 和 `sa-token-spring-boot3-starter`。旧 artifact `ycr-starter-auth` 已在 1.0 前直接删除，不提供兼容别名。
+该组合 Starter 传递引入 `ycr-starter-security`、`ycr-starter-context` 和 `sa-token-spring-boot4-starter`。旧 artifact `ycr-starter-auth` 已在 1.0 前直接删除，不提供兼容别名。
 
 ## 最小配置
 
@@ -117,6 +117,9 @@ mvn -pl :ycr-starter-auth-satoken -Dtest=SaTokenRedisIntegrationTest test
 ```
 
 需要密码时额外设置 `YCR_TEST_REDIS_PASSWORD`。该测试验证多节点共享、TTL、`UserContext` 序列化恢复与删除；未显式启用时跳过，不会连接开发者 Redis。
+
+
+Boot 4 兼容版使用 Sa-Token 1.46 的 Jackson 3 插件。框架通过 `META-INF/satoken/sa-json-type.list` 仅登记 `UserContext`。应用升级时使用新认证域，并要求已有用户重新登录。
 
 ## 登录与登出
 

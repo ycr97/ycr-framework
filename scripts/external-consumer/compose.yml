@@ -1,0 +1,35 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: m0
+      MYSQL_USER: m0
+      MYSQL_PASSWORD: m0-local-only
+      MYSQL_ROOT_PASSWORD: m0-local-root
+    ports:
+      - "127.0.0.1::3306"
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h127.0.0.1 -um0 -pm0-local-only m0 -e 'SELECT 1'"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+  redis:
+    image: redis:7.4-alpine
+    ports:
+      - "127.0.0.1::6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  s3:
+    image: localstack/localstack:4.6.0
+    environment:
+      SERVICES: s3
+    ports:
+      - "127.0.0.1::4566"
+    healthcheck:
+      test: ["CMD-SHELL", "awslocal s3api list-buckets >/dev/null"]
+      interval: 3s
+      timeout: 5s
+      retries: 35

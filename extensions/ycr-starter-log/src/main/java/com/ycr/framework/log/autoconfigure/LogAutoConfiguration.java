@@ -1,6 +1,6 @@
 package com.ycr.framework.log.autoconfigure;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.ycr.framework.log.aop.LogAspect;
 import com.ycr.framework.log.aspect.MethodLogAspect;
 import com.ycr.framework.log.handler.IpRegionResolver;

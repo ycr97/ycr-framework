@@ -1,7 +1,7 @@
 package com.ycr.framework.web.handler;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.ycr.framework.core.model.R;
 import com.ycr.framework.web.autoconfigure.WebResponseProperties;
 import org.junit.jupiter.api.DisplayName;

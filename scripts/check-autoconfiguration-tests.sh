@@ -53,7 +53,7 @@ if [[ "${missing}" -ne 0 ]]; then
 fi
 
 auth_dependency_tree="extensions/ycr-starter-auth-satoken/target/auth-satoken-compile-dependencies.txt"
-mvn -q -pl :ycr-starter-auth-satoken -am dependency:tree \
+mvn -q -pl :ycr-starter-auth-satoken -am org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree \
   -Dscope=compile \
   -DoutputFile="target/auth-satoken-compile-dependencies.txt"
 if grep -Eq 'org\.springframework\.security:' "${auth_dependency_tree}"; then
@@ -66,28 +66,5 @@ if grep -Eq 'cn\.dev33:sa-token-jwt:' "${auth_dependency_tree}"; then
   exit 1
 fi
 
-oauth_dependency_tree="extensions/ycr-starter-auth-oauth2-resource-server/target/oauth2-resource-server-compile-dependencies.txt"
-mvn -q -pl :ycr-starter-auth-oauth2-resource-server -am dependency:tree \
-  -Dscope=compile \
-  -DoutputFile="target/oauth2-resource-server-compile-dependencies.txt"
-if ! grep -Eq 'org\.springframework\.security:spring-security-oauth2-resource-server:' "${oauth_dependency_tree}"; then
-  echo "oauth2-resource-server 编译依赖必须包含 spring-security-oauth2-resource-server"
-  exit 1
-fi
-if ! grep -Eq 'org\.springframework\.security:spring-security-oauth2-jose:' "${oauth_dependency_tree}"; then
-  echo "oauth2-resource-server 编译依赖必须包含 spring-security-oauth2-jose"
-  exit 1
-fi
-if grep -Eq 'org\.springframework\.security:spring-security-oauth2-client:|org\.springframework\.security:spring-security-oauth2-authorization-server:' "${oauth_dependency_tree}"; then
-  echo "oauth2-resource-server 不得包含 OAuth2 Client 或 Authorization Server"
-  exit 1
-fi
-
 echo "自动配置静态契约通过，执行全部 AutoConfiguration 行为测试..."
 mvn -q -Dtest='*AutoConfigurationTest' -Dsurefire.failIfNoSpecifiedTests=false test
-
-oauth_metadata="extensions/ycr-starter-auth-oauth2-resource-server/target/classes/META-INF/spring-configuration-metadata.json"
-if [[ ! -f "${oauth_metadata}" ]] || ! grep -Eq 'ycr\.auth\.oauth2\.resource-server' "${oauth_metadata}"; then
-  echo "OAuth2 Resource Server 配置元数据缺失或未包含配置前缀"
-  exit 1
-fi

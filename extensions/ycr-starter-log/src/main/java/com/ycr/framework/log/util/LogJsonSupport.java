@@ -1,13 +1,11 @@
 package com.ycr.framework.log.util;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -88,13 +86,11 @@ public class LogJsonSupport {
     /** 递归把字段名命中敏感键的值替换为掩码。 */
     private void maskInPlace(JsonNode node) {
         if (node instanceof ObjectNode obj) {
-            List<String> names = new ArrayList<>();
-            obj.fieldNames().forEachRemaining(names::add);
-            for (String name : names) {
-                if (sensitiveKeys.contains(name.toLowerCase(Locale.ROOT))) {
-                    obj.put(name, MASK);
+            for (var field : obj.properties()) {
+                if (sensitiveKeys.contains(field.getKey().toLowerCase(Locale.ROOT))) {
+                    obj.put(field.getKey(), MASK);
                 } else {
-                    maskInPlace(obj.get(name));
+                    maskInPlace(field.getValue());
                 }
             }
         } else if (node instanceof ArrayNode arr) {

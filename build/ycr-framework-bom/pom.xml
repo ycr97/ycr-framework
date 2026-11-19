@@ -13,7 +13,7 @@
     <description>YCR 框架模块版本管理，脚手架项目通过 import 此 BOM 引入所有 starter</description>
 
     <properties>
-        <revision>0.9.0-RC5-SNAPSHOT</revision>
+        <revision>0.10.0-boot41-RC1</revision>
     </properties>
 
     <dependencyManagement>
@@ -40,11 +40,6 @@
             </dependency>
             <dependency>
                 <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-common</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
                 <artifactId>ycr-starter-json</artifactId>
                 <version>${revision}</version>
             </dependency>
@@ -56,11 +51,6 @@
             <dependency>
                 <groupId>com.ycr.framework</groupId>
                 <artifactId>ycr-starter-validation</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-api-doc</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>
@@ -85,42 +75,12 @@
             </dependency>
             <dependency>
                 <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-cache-jetcache</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-data-permission</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-id-generate</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
                 <artifactId>ycr-starter-auth-satoken</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>
                 <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-auth-oauth2-resource-server</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
                 <artifactId>ycr-starter-security</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-encrypt</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-protect</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>
@@ -135,92 +95,7 @@
             </dependency>
             <dependency>
                 <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-excel</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-ratelimiter</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-idempotent</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-i18n</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-captcha</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-messaging</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
                 <artifactId>ycr-starter-storage</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-feign</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-tenant</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-sdk</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-translate</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-business</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-crud</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-ddd-core</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-ddd-extension</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-ddd-statemachine</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-mq-core</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-mq-rocketmq</artifactId>
                 <version>${revision}</version>
             </dependency>
         </dependencies>

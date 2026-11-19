@@ -24,7 +24,7 @@
         <!-- 编译期取 Filter / servlet API；运行期由宿主 web 应用提供，故 optional -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-web</artifactId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
             <optional>true</optional>
         </dependency>
         <dependency>

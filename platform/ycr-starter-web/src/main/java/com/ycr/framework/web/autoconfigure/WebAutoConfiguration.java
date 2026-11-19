@@ -1,6 +1,6 @@
 package com.ycr.framework.web.autoconfigure;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.ycr.framework.web.handler.GlobalExceptionHandler;
 import com.ycr.framework.web.handler.UnifiedResponseBodyAdvice;
 import org.springframework.boot.autoconfigure.AutoConfiguration;

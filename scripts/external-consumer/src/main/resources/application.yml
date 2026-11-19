@@ -1,0 +1,42 @@
+server:
+  address: 127.0.0.1
+spring:
+  datasource:
+    url: ${M0_MYSQL_URL}
+    username: m0
+    password: m0-local-only
+  data:
+    redis:
+      url: ${M0_REDIS_URL}
+  sql:
+    init:
+      mode: never
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+ycr:
+  auth:
+    satoken:
+      enabled: true
+      endpoint-policy: annotated
+      session-store: redis
+      auth-domain: m0-admin
+  storage:
+    enabled: true
+    type: s3
+    max-file-size: 1MB
+    s3:
+      bucket: ${M0_S3_BUCKET}
+      region: ${M0_S3_REGION:us-east-1}
+      endpoint: ${M0_S3_ENDPOINT}
+      path-style-access: ${M0_S3_PATH_STYLE:true}
+      access-key: ${M0_S3_ACCESS_KEY}
+      secret-key: ${M0_S3_SECRET_KEY}
+  web:
+    response:
+      enabled: true
+      exclude-paths:
+        - /api/payment/wechat/notify/**
+        - /actuator/**

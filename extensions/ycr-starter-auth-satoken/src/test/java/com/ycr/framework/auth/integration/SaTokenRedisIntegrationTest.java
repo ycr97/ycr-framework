@@ -2,7 +2,7 @@ package com.ycr.framework.auth.integration;
 
 import cn.dev33.satoken.dao.SaTokenDao;
 import cn.dev33.satoken.dao.SaTokenDaoForRedisson;
-import cn.dev33.satoken.plugin.SaTokenPluginForJackson;
+import cn.dev33.satoken.plugin.SaTokenPluginForJackson3;
 import cn.dev33.satoken.session.SaSession;
 import com.ycr.framework.context.model.UserContext;
 import org.junit.jupiter.api.AfterAll;
@@ -38,7 +38,7 @@ class SaTokenRedisIntegrationTest {
             config.useSingleServer().setPassword(password);
         }
         redissonClient = Redisson.create(config);
-        new SaTokenPluginForJackson().install();
+        new SaTokenPluginForJackson3().install();
         firstNode = new SaTokenDaoForRedisson(redissonClient);
         secondNode = new SaTokenDaoForRedisson(redissonClient);
     }

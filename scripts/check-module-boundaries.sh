@@ -37,7 +37,7 @@ while IFS= read -r module; do
 done < <(sed -n '/<modules>/,/<\/modules>/p' pom.xml \
   | sed -n 's:.*<module>\([^<]*\)</module>.*:\1:p')
 
-[[ "${#module_paths[@]}" -eq 36 ]] || fail "根 reactor 应包含 36 个一级模块，实际 ${#module_paths[@]} 个"
+[[ "${#module_paths[@]}" -gt 0 ]] || fail "根 reactor 无模块"
 
 duplicates="$(printf '%s\n' "${module_paths[@]}" | sort | uniq -d)"
 [[ -z "${duplicates}" ]] || fail "根 reactor 存在重复模块: ${duplicates}"
@@ -50,10 +50,14 @@ for module in "${module_paths[@]}"; do
   esac
 done
 
-declared_direct="$(printf '%s\n' "${module_paths[@]}" | sort)"
-actual_direct="$(find build foundation platform extensions incubator -mindepth 2 -maxdepth 2 -name pom.xml \
-  | sed 's#/pom.xml$##' | sort)"
-[[ "${declared_direct}" == "${actual_direct}" ]] || fail "根 reactor 与一级分区中的直接 Maven 模块不一致"
+selected_poms=()
+for module in "${module_paths[@]}"; do
+  selected_poms+=("$module/pom.xml")
+  while IFS= read -r child; do
+    [[ -f "$module/$child/pom.xml" ]] || fail "子模块不存在: $module/$child"
+    selected_poms+=("$module/$child/pom.xml")
+  done < <(sed -n 's:.*<module>\([^<]*\)</module>.*:\1:p' "$module/pom.xml")
+done
 
 while IFS= read -r pom; do
   parent_artifact="$(parent_artifact "${pom}")"
@@ -67,14 +71,14 @@ while IFS= read -r pom; do
   actual_parent="$(project_artifact "${parent_pom}")"
   [[ "${actual_parent}" == "${parent_artifact}" ]] \
     || fail "parent 坐标不匹配: ${pom} 声明 ${parent_artifact}，实际 ${actual_parent}"
-done < <(find build foundation platform extensions incubator -name pom.xml -type f | sort)
+done < <(printf '%s\n' "${selected_poms[@]}")
 
 module_layer() {
   local artifact="$1"
   local module
 
-  for module in "${module_paths[@]}"; do
-    if [[ "$(project_artifact "${module}/pom.xml")" == "${artifact}" ]]; then
+  for module in "${selected_poms[@]}"; do
+    if [[ "$(project_artifact "$module")" == "${artifact}" ]]; then
       echo "${module%%/*}"
       return
     fi
@@ -90,7 +94,12 @@ check_runtime_dependencies() {
   while IFS= read -r dependency_artifact; do
     [[ -z "${dependency_artifact}" ]] && continue
     dependency_layer="$(module_layer "${dependency_artifact}")"
-    [[ -z "${dependency_layer}" ]] && continue
+    if [[ -z "${dependency_layer}" ]]; then
+      if [[ "$dependency_artifact" == ycr-* ]]; then
+        fail "M0 制品依赖未迁移模块: $pom -> $dependency_artifact"
+      fi
+      continue
+    fi
 
     case "${source_layer}:${dependency_layer}" in
       foundation:platform|foundation:extensions|foundation:incubator|platform:extensions|platform:incubator)
@@ -102,27 +111,23 @@ check_runtime_dependencies() {
   done < <(runtime_dependencies "${pom}")
 }
 
-for layer in foundation platform extensions; do
-  while IFS= read -r pom; do
-    check_runtime_dependencies "${pom}" "${layer}"
-  done < <(find "${layer}" -name pom.xml -type f | sort)
+for pom in "${selected_poms[@]}"; do
+  case "${pom%%/*}" in
+    foundation|platform|extensions) check_runtime_dependencies "$pom" "${pom%%/*}" ;;
+    incubator) fail "M0 reactor 不允许实验模块: $pom" ;;
+  esac
 done
 
-while IFS= read -r pom; do
-  if runtime_dependencies "${pom}" \
-    | grep -Eq '^ycr-starter-(business|crud|sdk|ddd($|-))'; then
-    fail "Stable 模块不得生产依赖 Incubator: ${pom}"
-  fi
-done < <(find foundation platform extensions -name pom.xml -type f | sort)
+expected_bom="$(
+  for pom in "${selected_poms[@]}"; do
+    artifact="$(project_artifact "$pom")"
+    if [[ "$artifact" != ycr-framework-bom && "$artifact" != ycr-starter-data ]]; then
+      printf '%s\n' "$artifact"
+    fi
+  done | sort
+)"
+actual_bom="$(sed -n '/<dependencyManagement>/,/<\/dependencyManagement>/p' build/ycr-framework-bom/pom.xml \
+  | sed -n 's:.*<artifactId>\(ycr-[^<]*\)</artifactId>.*:\1:p' | sort)"
+[[ "$expected_bom" == "$actual_bom" ]] || fail "BOM 与 M0 reactor 制品清单不一致"
 
-bom_count="$(sed -n '/<dependencyManagement>/,/<\/dependencyManagement>/p' build/ycr-framework-bom/pom.xml \
-  | sed -n 's:.*<artifactId>\(ycr-[^<]*\)</artifactId>.*:\1:p' | sort -u | wc -l | tr -d ' ')"
-[[ "${bom_count}" -eq 39 ]] || fail "YCR BOM 应管理 39 个 YCR artifact，实际 ${bom_count} 个"
-
-for artifact in ycr-starter-data-core ycr-starter-data-mp ycr-starter-mq-core ycr-starter-mq-rocketmq \
-  ycr-starter-ddd-core ycr-starter-ddd-extension ycr-starter-ddd-statemachine; do
-  grep -Fq "<artifactId>${artifact}</artifactId>" build/ycr-framework-bom/pom.xml \
-    || fail "YCR BOM 缺少聚合子模块: ${artifact}"
-done
-
-echo "仓库拓扑、parent relativePath、生产依赖方向与 BOM 完整性契约通过。"
+echo "M0 reactor、parent relativePath、生产依赖方向和 BOM 制品清单通过。"

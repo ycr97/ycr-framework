@@ -1,6 +1,6 @@
 package com.ycr.framework.log.util;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -75,7 +75,10 @@ class LogJsonSupportTest {
     @Test
     @DisplayName("序列化异常应兜底返回null")
     void shouldMatchExpectedBehavior007() {
-        // 空 Bean（无属性）默认 ObjectMapper 会抛 InvalidDefinitionException
-        assertNull(support.serialize(new Object(), 2000));
+        assertNull(support.serialize(new Object() {
+            public String getValue() {
+                throw new IllegalStateException("unavailable");
+            }
+        }, 2000));
     }
 }

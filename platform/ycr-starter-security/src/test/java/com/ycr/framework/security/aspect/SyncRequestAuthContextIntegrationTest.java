@@ -12,15 +12,10 @@ import com.ycr.framework.context.resolver.UserContextResolverChain;
 import com.ycr.framework.context.sign.ContextHeaderSigner;
 import com.ycr.framework.context.sign.ContextHeaderSnapshot;
 import com.ycr.framework.context.filter.ContextFilter;
-import com.ycr.framework.feign.interceptor.ContextPassInterceptor;
-import com.ycr.framework.feign.interceptor.RequestTemplateMatchers;
 import com.ycr.framework.security.annotation.RequirePermission;
 import com.ycr.framework.security.autoconfigure.SecurityAutoConfiguration;
 import com.ycr.framework.trace.filter.TraceFilter;
 import com.ycr.framework.trace.util.TraceUtils;
-import feign.Request;
-import feign.RequestTemplate;
-import feign.Target;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -33,7 +28,6 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -60,7 +54,7 @@ class SyncRequestAuthContextIntegrationTest {
     }
 
     @Test
-    @DisplayName("请求链路应还原上下文鉴权并向Feign传播签名上下文")
+    @DisplayName("请求链路应还原上下文、执行鉴权并在请求结束后清除上下文")
     void shouldMatchExpectedBehavior001() throws Exception {
         runner.run(context -> {
             ContextProperties properties = contextProperties();
@@ -68,10 +62,6 @@ class SyncRequestAuthContextIntegrationTest {
                     ContextHeaderConstants.HEADER_TRACE_ID,
                     TraceUtils.HEADER_REQUEST_ID);
             ContextFilter contextFilter = new ContextFilter(properties, resolverChain(properties));
-            ContextPassInterceptor feignInterceptor = new ContextPassInterceptor(properties, new ContextHeaderSigner());
-            feignInterceptor.addMatcher(RequestTemplateMatchers.clientName("order-service"));
-
-            AtomicReference<RequestTemplate> capturedTemplate = new AtomicReference<>();
             MockHttpServletRequest request = signedRequest();
             MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -81,26 +71,12 @@ class SyncRequestAuthContextIntegrationTest {
                         assertEquals(10L, TenantContextHolder.get().getTenantId());
                         assertEquals("app-1", AppContextHolder.get().getAppId());
                         assertEquals("created", context.getBean(TestService.class).create());
-
-                        RequestTemplate template = new RequestTemplate()
-                                .method(Request.HttpMethod.POST)
-                                .uri("/downstream/orders")
-                                .feignTarget(new Target.HardCodedTarget<>(
-                                        Object.class, "order-service", "http://order-service"));
-                        feignInterceptor.apply(template);
-                        capturedTemplate.set(template);
                     }));
 
             assertNull(UserContextHolder.get());
             assertNull(TenantContextHolder.get());
             assertNull(AppContextHolder.get());
             assertNull(TraceUtils.getTraceId());
-
-            RequestTemplate template = capturedTemplate.get();
-            assertNotNull(template);
-            assertTrue(template.headers().get(ContextHeaderConstants.HEADER_USER_ID).contains("1001"));
-            assertTrue(template.headers().get(ContextHeaderConstants.HEADER_TENANT_ID).contains("10"));
-            assertTrue(template.headers().get(ContextHeaderConstants.HEADER_CONTEXT_SIGNATURE).stream().findFirst().isPresent());
         });
     }
 

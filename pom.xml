@@ -14,13 +14,11 @@
     <artifactId>ycr-framework</artifactId>
     <packaging>pom</packaging>
     <name>YCR Framework</name>
-    <description>YCR 后端开发框架 - 基于 Spring Boot 3.x 的企业级 Starter 集合</description>
+    <description>YCR 后端开发框架 - 基于 Spring Boot 4.1 的企业级 Starter 集合</description>
 
     <properties>
-        <revision>0.9.0-RC5-SNAPSHOT</revision>
-        <java.version>17</java.version>
-        <maven.compiler.source>${java.version}</maven.compiler.source>
-        <maven.compiler.target>${java.version}</maven.compiler.target>
+        <revision>0.10.0-boot41-RC1</revision>
+        <java.version>21</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     </properties>
@@ -29,39 +27,17 @@
         <module>build/ycr-dependencies</module>
         <module>build/ycr-framework-bom</module>
         <module>foundation/ycr-starter-core</module>
-        <module>foundation/ycr-common</module>
         <module>foundation/ycr-starter-json</module>
         <module>foundation/ycr-starter-validation</module>
         <module>platform/ycr-starter-context</module>
         <module>platform/ycr-starter-web</module>
         <module>platform/ycr-starter-data</module>
         <module>platform/ycr-starter-security</module>
-        <module>extensions/ycr-starter-api-doc</module>
-        <module>extensions/ycr-starter-auth-oauth2-resource-server</module>
         <module>extensions/ycr-starter-auth-satoken</module>
         <module>extensions/ycr-starter-cache</module>
-        <module>extensions/ycr-starter-cache-jetcache</module>
-        <module>extensions/ycr-starter-captcha</module>
-        <module>extensions/ycr-starter-data-permission</module>
-        <module>extensions/ycr-starter-encrypt</module>
-        <module>extensions/ycr-starter-excel</module>
-        <module>extensions/ycr-starter-feign</module>
-        <module>extensions/ycr-starter-i18n</module>
-        <module>extensions/ycr-starter-id-generate</module>
-        <module>extensions/ycr-starter-idempotent</module>
         <module>extensions/ycr-starter-log</module>
-        <module>extensions/ycr-starter-messaging</module>
-        <module>extensions/ycr-starter-mq</module>
-        <module>extensions/ycr-starter-protect</module>
-        <module>extensions/ycr-starter-ratelimiter</module>
         <module>extensions/ycr-starter-storage</module>
-        <module>extensions/ycr-starter-tenant</module>
         <module>extensions/ycr-starter-trace</module>
-        <module>extensions/ycr-starter-translate</module>
-        <module>incubator/ycr-starter-business</module>
-        <module>incubator/ycr-starter-crud</module>
-        <module>incubator/ycr-starter-ddd</module>
-        <module>incubator/ycr-starter-sdk</module>
     </modules>
 
     <dependencies>
@@ -79,8 +55,7 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.13.0</version>
                 <configuration>
-                    <source>${java.version}</source>
-                    <target>${java.version}</target>
+                    <release>${java.version}</release>
                     <parameters>true</parameters>
                     <encoding>UTF-8</encoding>
                 </configuration>

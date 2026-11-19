@@ -1,6 +1,6 @@
 package com.ycr.framework.json.autoconfigure;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.ycr.framework.core.autoconfigure.CoreAutoConfiguration;
 import com.ycr.framework.core.enums.BaseEnum;
 import com.ycr.framework.core.util.SpringContextHolder;
@@ -20,7 +20,7 @@ class JacksonAutoConfigurationTest {
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(
-                    org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration.class,
+                    org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration.class,
                     CoreAutoConfiguration.class,
                     JacksonAutoConfiguration.class
             ));
@@ -61,6 +61,16 @@ class JacksonAutoConfigurationTest {
             EnumHolder holder = objectMapper.readValue("{\"status\":1}", EnumHolder.class);
             assertEquals(TestStatus.ENABLED, holder.status);
         });
+    }
+
+    @Test
+    @DisplayName("新应用上下文应使用自己的大数字配置")
+    void jsonUtilsShouldUseMapperFromCurrentContext() {
+        var value = Map.of("value", 9007199254740992L);
+        contextRunner.withPropertyValues("ycr.json.big-number-to-string=false")
+                .run(context -> assertEquals("{\"value\":9007199254740992}", JsonUtils.toJson(value)));
+        contextRunner.withPropertyValues("ycr.json.big-number-to-string=true")
+                .run(context -> assertEquals("{\"value\":\"9007199254740992\"}", JsonUtils.toJson(value)));
     }
 
     enum TestStatus implements BaseEnum<Integer> {
