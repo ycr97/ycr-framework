@@ -38,7 +38,7 @@ public interface FileStorageService {
     /**
      * 下载文件
      *
-     * @param path 存储键（{@link FileInfo#getPath()}）
+     * @param path {@link FileInfo} 中的存储键
      * @return 内容流
      */
     InputStream download(String path);
