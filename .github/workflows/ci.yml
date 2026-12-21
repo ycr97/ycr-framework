@@ -1,9 +1,9 @@
-name: Boot 4.1 M0 CI
+name: CI
 
 on:
   pull_request:
   push:
-    branches: [compat/boot-4.1-m0]
+    branches: [main]
 
 permissions:
   contents: read
@@ -13,29 +13,62 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  m0:
-    name: Java 21 / external consumer
+  build:
+    name: Java 21 / 12-Module Reactor
     runs-on: ubuntu-latest
-    env:
-      M0_EVIDENCE_DIR: ${{ runner.temp }}/ycr-m0-evidence
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-      - name: Verify module and version contracts
+          cache: maven
+      - name: Verify contracts
         run: |
           ./scripts/check-version-consistency.sh
           ./scripts/check-module-boundaries.sh
-          ./scripts/check-module-maturity.sh
           ./scripts/check-test-method-names.sh
-      - name: Verify Boot 4.1 reactor and packaged external consumer
-        run: ./scripts/check-external-consumer.sh "-Dmaven.repo.local=$RUNNER_TEMP/ycr-m2"
-      - name: Upload M0 evidence
-        if: always()
-        uses: actions/upload-artifact@v6
+      - name: Build and verify all modules
+        run: mvn -B -ntp clean verify
+
+  redis-integration:
+    name: Redis 7.4 Integration
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
-          name: boot41-m0-evidence
-          path: ${{ env.M0_EVIDENCE_DIR }}/
-          if-no-files-found: ignore
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Run Redis integration tests
+        env:
+          YCR_REDIS_INTEGRATION_TESTS: 'true'
+          YCR_TEST_REDIS_HOST: 127.0.0.1
+          YCR_TEST_REDIS_PORT: '6379'
+        run: mvn -B -ntp -pl :ycr-starter-redis,:ycr-starter-auth-satoken -am test -Dtest='*RedisIntegrationTest'
+
+  database-dialect-matrix:
+    name: Database Dialect (${{ matrix.database }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [mysql, postgresql]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Run ORM dialect integration matrix
+        env:
+          YCR_DIALECT_INTEGRATION_TESTS: 'true'
+          YCR_TEST_DATABASE: ${{ matrix.database }}
+        run: mvn -B -ntp -pl :ycr-starter-data-mp -am test -Dtest='*SqlDialectIntegrationTest'

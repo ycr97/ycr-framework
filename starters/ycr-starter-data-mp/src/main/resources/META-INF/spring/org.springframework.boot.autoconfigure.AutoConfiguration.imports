@@ -1,0 +1,4 @@
+com.ycr.framework.data.mp.autoconfigure.MybatisPlusAutoConfiguration
+com.ycr.framework.tenant.autoconfigure.TenantAutoConfiguration
+com.ycr.framework.data.permission.autoconfigure.DataPermissionAutoConfiguration
+com.ycr.framework.id.autoconfigure.IdGenerateAutoConfiguration

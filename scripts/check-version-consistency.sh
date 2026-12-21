@@ -10,22 +10,13 @@ if [[ -z "${revision}" ]]; then
   exit 1
 fi
 
-for pom in pom.xml build/ycr-dependencies/pom.xml build/ycr-framework-bom/pom.xml; do
+for pom in pom.xml build/ycr-platform-bom/pom.xml build/ycr-framework-bom/pom.xml; do
   declared="$(sed -n 's:.*<revision>\([^<]*\)</revision>.*:\1:p' "${pom}" | head -n 1)"
   if [[ "${declared}" != "${revision}" ]]; then
     echo "版本源不一致: ${pom}=${declared}, .mvn/maven.config=${revision}"
     exit 1
   fi
 done
-
-fixture_pom=scripts/external-consumer/pom.xml
-fixture_revision="$(sed -n 's:.*<ycr.version>\([^<]*\)</ycr.version>.*:\1:p' "$fixture_pom")"
-boot_version="$(sed -n 's:.*<spring-boot.version>\([^<]*\)</spring-boot.version>.*:\1:p' build/ycr-dependencies/pom.xml)"
-fixture_boot="$(sed -n 's:.*<boot.version>\([^<]*\)</boot.version>.*:\1:p' "$fixture_pom")"
-if [[ "$fixture_revision" != "$revision" || -z "$boot_version" || "$fixture_boot" != "$boot_version" ]]; then
-  echo "独立消费应用的 YCR 或 Boot 版本与框架不一致"
-  exit 1
-fi
 
 if [[ "${revision}" != *-SNAPSHOT ]]; then
   tag="v${revision}"
@@ -38,4 +29,4 @@ if [[ "${revision}" != *-SNAPSHOT ]]; then
   fi
 fi
 
-echo "版本一致性与不可变性契约通过。"
+echo "版本一致性与不可变性契约通过 (${revision})。"

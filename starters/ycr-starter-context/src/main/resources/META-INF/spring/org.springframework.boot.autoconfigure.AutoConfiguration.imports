@@ -1,0 +1,5 @@
+com.ycr.framework.context.autoconfigure.ContextRedisAutoConfiguration
+com.ycr.framework.context.autoconfigure.ContextTaskExecutionAutoConfiguration
+com.ycr.framework.context.autoconfigure.ContextAutoConfiguration
+com.ycr.framework.context.autoconfigure.ContextServletAutoConfiguration
+com.ycr.framework.trace.autoconfigure.TraceAutoConfiguration

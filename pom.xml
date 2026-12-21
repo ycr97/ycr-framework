@@ -1,43 +1,68 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>com.ycr.framework</groupId>
-        <artifactId>ycr-dependencies</artifactId>
+        <groupId>io.github.ycr97</groupId>
+        <artifactId>ycr-platform-bom</artifactId>
         <version>${revision}</version>
-        <relativePath>build/ycr-dependencies/pom.xml</relativePath>
+        <relativePath>build/ycr-platform-bom/pom.xml</relativePath>
     </parent>
 
     <artifactId>ycr-framework</artifactId>
     <packaging>pom</packaging>
     <name>YCR Framework</name>
-    <description>YCR 后端开发框架 - 基于 Spring Boot 4.1 的企业级 Starter 集合</description>
+    <description>YCR 后端开发底座 - 基于 Java 21 + Spring Boot 4.1 的精干企业级 Starter 集合</description>
+    <url>https://github.com/ycr97/ycr-framework</url>
+
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <developers>
+        <developer>
+            <id>ycr97</id>
+            <name>yuchangrong</name>
+            <email>ycrspace@outlook.com</email>
+            <url>https://github.com/ycr97</url>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/ycr97/ycr-framework.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/ycr97/ycr-framework.git</developerConnection>
+        <url>https://github.com/ycr97/ycr-framework</url>
+        <tag>v${revision}</tag>
+    </scm>
 
     <properties>
-        <revision>0.10.0-boot41-RC1</revision>
+        <revision>1.0.0-SNAPSHOT</revision>
         <java.version>21</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     </properties>
 
     <modules>
-        <module>build/ycr-dependencies</module>
+        <module>build/ycr-platform-bom</module>
         <module>build/ycr-framework-bom</module>
-        <module>foundation/ycr-starter-core</module>
-        <module>foundation/ycr-starter-json</module>
-        <module>foundation/ycr-starter-validation</module>
-        <module>platform/ycr-starter-context</module>
-        <module>platform/ycr-starter-web</module>
-        <module>platform/ycr-starter-data</module>
-        <module>platform/ycr-starter-security</module>
-        <module>extensions/ycr-starter-auth-satoken</module>
-        <module>extensions/ycr-starter-cache</module>
-        <module>extensions/ycr-starter-log</module>
-        <module>extensions/ycr-starter-storage</module>
-        <module>extensions/ycr-starter-trace</module>
+        <module>ycr-core</module>
+        <module>starters/ycr-starter-context</module>
+        <module>starters/ycr-starter-json</module>
+        <module>starters/ycr-starter-web</module>
+        <module>starters/ycr-starter-data-mp</module>
+        <module>starters/ycr-starter-encrypt</module>
+        <module>starters/ycr-starter-redis</module>
+        <module>starters/ycr-starter-auth-satoken</module>
+        <module>starters/ycr-starter-log</module>
+        <module>starters/ycr-starter-rpc</module>
+        <module>starters/ycr-starter-storage</module>
+        <module>starters/ycr-starter-api-doc</module>
     </modules>
 
     <dependencies>
@@ -49,16 +74,47 @@
     </dependencies>
 
     <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <version>3.3.1</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>3.13.0</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-source-plugin</artifactId>
+                    <version>3.1.0</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>3.5.5</version>
+                    <configuration>
+                        <argLine>-javaagent:"${settings.localRepository}/net/bytebuddy/byte-buddy-agent/${byte-buddy.version}/byte-buddy-agent-${byte-buddy.version}.jar"</argLine>
+                    </configuration>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.13.0</version>
                 <configuration>
                     <release>${java.version}</release>
                     <parameters>true</parameters>
                     <encoding>UTF-8</encoding>
                 </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
             </plugin>
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
@@ -88,7 +144,6 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-source-plugin</artifactId>
-                <version>3.1.0</version>
                 <executions>
                     <execution>
                         <id>attach-sources</id>
@@ -100,4 +155,59 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <id>release</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                        <version>3.11.2</version>
+                        <configuration>
+                            <doclint>none</doclint>
+                            <quiet>true</quiet>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>attach-javadocs</id>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <version>3.2.8</version>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                                <configuration>
+                                    <bestPractices>true</bestPractices>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.9.0</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>central</publishingServerId>
+                            <autoPublish>true</autoPublish>
+                            <waitUntil>published</waitUntil>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

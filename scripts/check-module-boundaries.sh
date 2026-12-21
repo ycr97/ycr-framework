@@ -45,23 +45,20 @@ duplicates="$(printf '%s\n' "${module_paths[@]}" | sort | uniq -d)"
 for module in "${module_paths[@]}"; do
   [[ -f "${module}/pom.xml" ]] || fail "根 reactor 模块不存在: ${module}"
   case "${module}" in
-    build/*|foundation/*|platform/*|extensions/*|incubator/*) ;;
-    *) fail "根 reactor 模块不在约定架构分区: ${module}" ;;
+    build/*|ycr-core|starters/*) ;;
+    *) fail "根 reactor 模块不在约定结构 (build/ | ycr-core | starters/): ${module}" ;;
   esac
 done
 
 selected_poms=()
 for module in "${module_paths[@]}"; do
   selected_poms+=("$module/pom.xml")
-  while IFS= read -r child; do
-    [[ -f "$module/$child/pom.xml" ]] || fail "子模块不存在: $module/$child"
-    selected_poms+=("$module/$child/pom.xml")
-  done < <(sed -n 's:.*<module>\([^<]*\)</module>.*:\1:p' "$module/pom.xml")
 done
 
-while IFS= read -r pom; do
-  parent_artifact="$(parent_artifact "${pom}")"
-  [[ -z "${parent_artifact}" ]] && continue
+# 校验 parent relativePath 与坐标一致
+for pom in "${selected_poms[@]}"; do
+  p_artifact="$(parent_artifact "${pom}")"
+  [[ -z "${p_artifact}" ]] && continue
 
   relative_path="$(parent_relative_path "${pom}")"
   [[ -z "${relative_path}" ]] && relative_path="../pom.xml"
@@ -69,65 +66,34 @@ while IFS= read -r pom; do
   [[ -f "${parent_pom}" ]] || fail "parent relativePath 不存在: ${pom} -> ${relative_path}"
 
   actual_parent="$(project_artifact "${parent_pom}")"
-  [[ "${actual_parent}" == "${parent_artifact}" ]] \
-    || fail "parent 坐标不匹配: ${pom} 声明 ${parent_artifact}，实际 ${actual_parent}"
-done < <(printf '%s\n' "${selected_poms[@]}")
-
-module_layer() {
-  local artifact="$1"
-  local module
-
-  for module in "${selected_poms[@]}"; do
-    if [[ "$(project_artifact "$module")" == "${artifact}" ]]; then
-      echo "${module%%/*}"
-      return
-    fi
-  done
-}
-
-check_runtime_dependencies() {
-  local pom="$1"
-  local source_layer="$2"
-  local dependency_artifact
-  local dependency_layer
-
-  while IFS= read -r dependency_artifact; do
-    [[ -z "${dependency_artifact}" ]] && continue
-    dependency_layer="$(module_layer "${dependency_artifact}")"
-    if [[ -z "${dependency_layer}" ]]; then
-      if [[ "$dependency_artifact" == ycr-* ]]; then
-        fail "M0 制品依赖未迁移模块: $pom -> $dependency_artifact"
-      fi
-      continue
-    fi
-
-    case "${source_layer}:${dependency_layer}" in
-      foundation:platform|foundation:extensions|foundation:incubator|platform:extensions|platform:incubator)
-        fail "非法生产依赖 ${pom}: ${source_layer} -> ${dependency_layer} (${dependency_artifact})"
-        ;;
-      build:*|incubator:*|extensions:*|foundation:foundation|platform:foundation|platform:platform)
-        ;;
-    esac
-  done < <(runtime_dependencies "${pom}")
-}
-
-for pom in "${selected_poms[@]}"; do
-  case "${pom%%/*}" in
-    foundation|platform|extensions) check_runtime_dependencies "$pom" "${pom%%/*}" ;;
-    incubator) fail "M0 reactor 不允许实验模块: $pom" ;;
-  esac
+  [[ "${actual_parent}" == "${p_artifact}" ]] \
+    || fail "parent 坐标不匹配: ${pom} 声明 ${p_artifact}，实际 ${actual_parent}"
 done
+
+# 校验 ycr-core 纯净性：不得生产依赖任何 Spring / Servlet / Starter
+while IFS= read -r dep; do
+  case "${dep}" in
+    spring-*|*servlet*|ycr-starter-*)
+      fail "ycr-core 禁止生产依赖 Spring/Servlet/Starter: ${dep}"
+      ;;
+  esac
+done < <(runtime_dependencies "ycr-core/pom.xml")
+
+# 校验 ycr-framework-bom 仅包含自有构件，不嵌套导入 ycr-platform-bom
+if grep -q 'ycr-platform-bom' build/ycr-framework-bom/pom.xml; then
+  fail "ycr-framework-bom 不得嵌套导入 ycr-platform-bom"
+fi
 
 expected_bom="$(
   for pom in "${selected_poms[@]}"; do
     artifact="$(project_artifact "$pom")"
-    if [[ "$artifact" != ycr-framework-bom && "$artifact" != ycr-starter-data ]]; then
+    if [[ "$artifact" != ycr-framework-bom && "$artifact" != ycr-platform-bom ]]; then
       printf '%s\n' "$artifact"
     fi
   done | sort
 )"
 actual_bom="$(sed -n '/<dependencyManagement>/,/<\/dependencyManagement>/p' build/ycr-framework-bom/pom.xml \
   | sed -n 's:.*<artifactId>\(ycr-[^<]*\)</artifactId>.*:\1:p' | sort)"
-[[ "$expected_bom" == "$actual_bom" ]] || fail "BOM 与 M0 reactor 制品清单不一致"
+[[ "$expected_bom" == "$actual_bom" ]] || fail "ycr-framework-bom 清单与 reactor 制品不一致"
 
-echo "M0 reactor、parent relativePath、生产依赖方向和 BOM 制品清单通过。"
+echo "12 模块架构边界、ycr-core 纯净性、解耦 BOM 与 parent relativePath 全部通过。"

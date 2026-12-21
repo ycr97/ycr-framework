@@ -1,101 +1,106 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.ycr.framework</groupId>
+    <groupId>io.github.ycr97</groupId>
     <artifactId>ycr-framework-bom</artifactId>
     <version>${revision}</version>
     <packaging>pom</packaging>
 
     <name>YCR Framework BOM</name>
-    <description>YCR 框架模块版本管理，脚手架项目通过 import 此 BOM 引入所有 starter</description>
+    <description>YCR 框架自有模块版本管理（仅托管 io.github.ycr97:* 构件，不接管第三方平台版本）</description>
+    <url>https://github.com/ycr97/ycr-framework</url>
+
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <developers>
+        <developer>
+            <id>ycr97</id>
+            <name>yuchangrong</name>
+            <email>ycrspace@outlook.com</email>
+            <url>https://github.com/ycr97</url>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/ycr97/ycr-framework.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/ycr97/ycr-framework.git</developerConnection>
+        <url>https://github.com/ycr97/ycr-framework</url>
+        <tag>v${revision}</tag>
+    </scm>
 
     <properties>
-        <revision>0.10.0-boot41-RC1</revision>
+        <revision>1.0.0-SNAPSHOT</revision>
     </properties>
 
     <dependencyManagement>
         <dependencies>
-            <!--
-              嵌套 import 框架的依赖中枢：ycr-dependencies 已集中托管全部第三方版本
-              （spring-boot-dependencies / mybatis-plus / cola / mapstruct / hutool / sa-token 等）。
-              消费方只 import 本 BOM 即同时获得「框架 starter 坐标 + 全部第三方版本管理」，
-              版本单一真源仍是 ycr-dependencies，本处零重复声明。
-              import scope 仅取其 dependencyManagement，不会带入 ycr-dependencies 的 dependencies/build。
-            -->
             <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-dependencies</artifactId>
-                <version>${revision}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-core</artifactId>
+                <groupId>io.github.ycr97</groupId>
+                <artifactId>ycr-core</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-json</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-web</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-validation</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
+                <groupId>io.github.ycr97</groupId>
                 <artifactId>ycr-starter-context</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-data-core</artifactId>
+                <groupId>io.github.ycr97</groupId>
+                <artifactId>ycr-starter-json</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>
-                <groupId>com.ycr.framework</groupId>
+                <groupId>io.github.ycr97</groupId>
+                <artifactId>ycr-starter-web</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ycr97</groupId>
                 <artifactId>ycr-starter-data-mp</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-cache</artifactId>
+                <groupId>io.github.ycr97</groupId>
+                <artifactId>ycr-starter-encrypt</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>
-                <groupId>com.ycr.framework</groupId>
+                <groupId>io.github.ycr97</groupId>
+                <artifactId>ycr-starter-redis</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ycr97</groupId>
                 <artifactId>ycr-starter-auth-satoken</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-security</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.ycr.framework</groupId>
+                <groupId>io.github.ycr97</groupId>
                 <artifactId>ycr-starter-log</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>
-                <groupId>com.ycr.framework</groupId>
-                <artifactId>ycr-starter-trace</artifactId>
+                <groupId>io.github.ycr97</groupId>
+                <artifactId>ycr-starter-rpc</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>
-                <groupId>com.ycr.framework</groupId>
+                <groupId>io.github.ycr97</groupId>
                 <artifactId>ycr-starter-storage</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ycr97</groupId>
+                <artifactId>ycr-starter-api-doc</artifactId>
                 <version>${revision}</version>
             </dependency>
         </dependencies>
@@ -130,4 +135,42 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <id>release</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <version>3.2.8</version>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                                <configuration>
+                                    <bestPractices>true</bestPractices>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.9.0</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>central</publishingServerId>
+                            <autoPublish>true</autoPublish>
+                            <waitUntil>published</waitUntil>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

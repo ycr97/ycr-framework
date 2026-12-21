@@ -1,0 +1,3 @@
+com.ycr.framework.cache.autoconfigure.CacheAutoConfiguration
+com.ycr.framework.ratelimiter.autoconfigure.RateLimiterAutoConfiguration
+com.ycr.framework.idempotent.autoconfigure.IdempotentAutoConfiguration
