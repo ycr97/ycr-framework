@@ -72,6 +72,7 @@ class CustomInterceptorSqlDialectIntegrationTest {
 
     @BeforeEach
     void prepareDatabaseAndContext() {
+        SqlDialectContainer.logDatabaseMetadata(jdbcTemplate.getDataSource(), getClass());
         jdbcTemplate.execute("drop table if exists orders");
         jdbcTemplate.execute("""
                 create table orders (

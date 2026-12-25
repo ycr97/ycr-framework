@@ -76,6 +76,7 @@ class SqlDialectMatrixIntegrationTest {
 
     @BeforeEach
     void prepareDatabaseAndContext() {
+        SqlDialectContainer.logDatabaseMetadata(jdbcTemplate.getDataSource(), getClass());
         jdbcTemplate.execute("drop table if exists order_items");
         jdbcTemplate.execute("drop table if exists orders");
         jdbcTemplate.execute("""

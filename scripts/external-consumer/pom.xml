@@ -8,7 +8,7 @@
     <version>0.1.0-SNAPSHOT</version>
 
     <properties>
-        <ycr.version>0.10.0-boot41-RC1</ycr.version>
+        <ycr.version>1.0.0-SNAPSHOT</ycr.version>
         <boot.version>4.1.2</boot.version>
         <bouncycastle.version>1.85</bouncycastle.version>
         <maven.compiler.release>21</maven.compiler.release>
@@ -18,7 +18,14 @@
     <dependencyManagement>
         <dependencies>
             <dependency>
-                <groupId>com.ycr.framework</groupId>
+                <groupId>io.github.ycr97</groupId>
+                <artifactId>ycr-platform-bom</artifactId>
+                <version>${ycr.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>io.github.ycr97</groupId>
                 <artifactId>ycr-framework-bom</artifactId>
                 <version>${ycr.version}</version>
                 <type>pom</type>
@@ -61,31 +68,27 @@
 
     <dependencies>
         <dependency>
-            <groupId>com.ycr.framework</groupId>
+            <groupId>io.github.ycr97</groupId>
             <artifactId>ycr-starter-web</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.ycr.framework</groupId>
-            <artifactId>ycr-starter-validation</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.ycr.framework</groupId>
+            <groupId>io.github.ycr97</groupId>
             <artifactId>ycr-starter-data-mp</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.ycr.framework</groupId>
+            <groupId>io.github.ycr97</groupId>
             <artifactId>ycr-starter-auth-satoken</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.ycr.framework</groupId>
-            <artifactId>ycr-starter-cache</artifactId>
+            <groupId>io.github.ycr97</groupId>
+            <artifactId>ycr-starter-redis</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.ycr.framework</groupId>
+            <groupId>io.github.ycr97</groupId>
             <artifactId>ycr-starter-storage</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.ycr.framework</groupId>
+            <groupId>io.github.ycr97</groupId>
             <artifactId>ycr-starter-log</artifactId>
         </dependency>
         <dependency>
