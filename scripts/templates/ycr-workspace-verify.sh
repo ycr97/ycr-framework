@@ -162,7 +162,7 @@ run_framework_fast() {
     mvn -B -ntp "${mvn_repo_arg}" clean install | tee "${evidence_root}/framework/framework-reactor.log"
   )
   FRAMEWORK_INSTALLED_IN_THIS_RUN=true
-  record "framework:reactor-install" "PASS" "12-module clean install into isolated repo"
+  record "framework:reactor-install" "PASS" "reactor clean install into isolated repo"
 
   echo ">>> [Framework:fast] Autoconfiguration & dependency convergence checks"
   (

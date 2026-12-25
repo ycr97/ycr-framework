@@ -13,7 +13,7 @@
 
     <artifactId>ycr-starter-auth-satoken</artifactId>
     <name>YCR Starter Auth Sa-Token</name>
-    <description>认证与鉴权模块 - Sa-Token 登录会话、注解鉴权切面、权限工具与上下文桥接</description>
+    <description>Sa-Token 本地认证适配模块 - 登录会话生命周期、Redis 会话存储、Token 上下文解析与会话校验（传递依赖 ycr-starter-security）</description>
 
     <dependencies>
         <dependency>
@@ -27,8 +27,9 @@
             <version>${revision}</version>
         </dependency>
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-aspectj</artifactId>
+            <groupId>io.github.ycr97</groupId>
+            <artifactId>ycr-starter-security</artifactId>
+            <version>${revision}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework</groupId>

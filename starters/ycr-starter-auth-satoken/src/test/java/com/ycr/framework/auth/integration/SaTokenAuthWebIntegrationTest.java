@@ -35,10 +35,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(
         classes = SaTokenAuthWebIntegrationTest.TestApplication.class,
         properties = {
+                "ycr.security.route-protection-enabled=true",
+                "ycr.security.permit-paths[0]=/login",
+                "ycr.security.permit-paths[1]=/public",
+                "ycr.security.permit-paths[2]=/error",
                 "ycr.auth.satoken.enabled=true",
-                "ycr.auth.satoken.permit-paths[0]=/login",
-                "ycr.auth.satoken.permit-paths[1]=/public",
-                "ycr.auth.satoken.permit-paths[2]=/error",
                 "ycr.auth.satoken.auth-domain=web-integration-test",
                 "ycr.web.cors.enabled=true",
                 "ycr.web.cors.allowed-origins[0]=https://frontend.example",

@@ -1,6 +1,7 @@
 package com.ycr.framework.idempotent.aop;
 
 import cn.hutool.core.text.CharSequenceUtil;
+import com.ycr.framework.context.constant.YcrAspectOrder;
 import com.ycr.framework.idempotent.annotation.Idempotent;
 import com.ycr.framework.idempotent.autoconfigure.IdempotentProperties;
 import com.ycr.framework.idempotent.exception.IdempotentException;
@@ -16,6 +17,7 @@ import org.redisson.api.RedissonClient;
 import org.springframework.context.expression.MethodBasedEvaluationContext;
 import org.springframework.core.DefaultParameterNameDiscoverer;
 import org.springframework.core.ParameterNameDiscoverer;
+import org.springframework.core.annotation.Order;
 import org.springframework.expression.EvaluationContext;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -39,6 +41,7 @@ import java.util.UUID;
  */
 @Slf4j
 @Aspect
+@Order(YcrAspectOrder.IDEMPOTENT)
 public class IdempotentAspect {
 
     private final IdempotentProperties properties;

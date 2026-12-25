@@ -98,6 +98,27 @@ if [[ "${missing}" -ne 0 ]]; then
   exit "${missing}"
 fi
 
+security_dependency_tree="starters/ycr-starter-security/target/security-compile-dependencies.txt"
+rm -f "${security_dependency_tree}"
+sec_dep_start_epoch="$(date +%s)"
+mvn -B -ntp -q "$@" -pl :ycr-starter-security -am \
+  org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree \
+  -Dscope=compile \
+  -DoutputFile="target/security-compile-dependencies.txt"
+
+"${repo_root}/scripts/verify-dependency-tree.sh" \
+  --file "${security_dependency_tree}" \
+  --expect-root "io.github.ycr97:ycr-starter-security:" \
+  --min-mtime "${sec_dep_start_epoch}" \
+  --forbid 'cn\.dev33:sa-token' \
+  --forbid 'org\.redisson:' \
+  --forbid 'org\.springframework\.security:' \
+  --forbid 'com\.baomidou:' \
+  --forbid 'ycr-starter-auth-satoken' \
+  --forbid 'ycr-starter-data-mp' \
+  --forbid 'ycr-starter-redis' \
+  --forbid 'ycr-starter-rpc'
+
 auth_dependency_tree="starters/ycr-starter-auth-satoken/target/auth-satoken-compile-dependencies.txt"
 rm -f "${auth_dependency_tree}"
 dep_start_epoch="$(date +%s)"
@@ -124,6 +145,9 @@ preserve_autoconfig_evidence() {
     return 0
   fi
   mkdir -p "${evidence_dir}/surefire-reports"
+  if [[ -f "${security_dependency_tree}" ]]; then
+    cp -pf "${security_dependency_tree}" "${evidence_dir}/security-compile-dependencies.txt"
+  fi
   if [[ -f "${auth_dependency_tree}" ]]; then
     cp -pf "${auth_dependency_tree}" "${evidence_dir}/auth-satoken-compile-dependencies.txt"
   fi

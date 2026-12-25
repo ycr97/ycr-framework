@@ -4,6 +4,7 @@ com.ycr.framework.data.permission.autoconfigure.DataPermissionAutoConfiguration|
 com.ycr.framework.encrypt.autoconfigure.EncryptAutoConfiguration|ycr.encrypt.enabled|默认不应创建EncryptHandler与Lifecycle|配置AesKey时应创建EncryptHandler并初始化Holder
 com.ycr.framework.id.autoconfigure.IdGenerateAutoConfiguration|ycr.id.enabled|默认不应启用固定节点的雪花算法|配置唯一节点号后应装配雪花生成器
 com.ycr.framework.protect.xss.autoconfigure.XssAutoConfiguration|ycr.protect.xss.enabled|默认不应注册XssFilter|显式开启时应注册XssFilter
+com.ycr.framework.security.autoconfigure.SecurityWebAutoConfiguration|ycr.security.route-protection-enabled|默认关闭路由保护时不装配拦截器|显式开启路由保护时应装配统一入口拦截器
 com.ycr.framework.storage.autoconfigure.StorageAutoConfiguration|ycr.storage.enabled|默认不应装配本地实现|显式开启时应装配本地实现
 com.ycr.framework.tenant.autoconfigure.TenantAutoConfiguration|ycr.tenant.enabled|默认关闭时不装配|开启时应装配处理器与租户拦截器
 com.ycr.framework.web.autoconfigure.CorsAutoConfiguration|ycr.web.cors.enabled|默认关闭且可显式开启|默认关闭且可显式开启

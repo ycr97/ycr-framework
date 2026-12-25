@@ -1,6 +1,7 @@
 package com.ycr.framework.ratelimiter.aop;
 
 import cn.hutool.core.text.CharSequenceUtil;
+import com.ycr.framework.context.constant.YcrAspectOrder;
 import com.ycr.framework.ratelimiter.annotation.RateLimiter;
 import com.ycr.framework.ratelimiter.autoconfigure.RateLimiterProperties;
 import com.ycr.framework.ratelimiter.enums.LimitType;
@@ -18,6 +19,7 @@ import org.redisson.api.RedissonClient;
 import org.springframework.context.expression.MethodBasedEvaluationContext;
 import org.springframework.core.DefaultParameterNameDiscoverer;
 import org.springframework.core.ParameterNameDiscoverer;
+import org.springframework.core.annotation.Order;
 import org.springframework.expression.EvaluationContext;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -41,6 +43,7 @@ import java.util.Map;
  */
 @Slf4j
 @Aspect
+@Order(YcrAspectOrder.RATE_LIMITER)
 public class RateLimiterAspect {
 
     private static final int MAX_LIMITER_CACHE = 1024;

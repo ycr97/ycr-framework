@@ -2,6 +2,7 @@ package com.ycr.framework.data.permission.aspect;
 
 import com.baomidou.mybatisplus.core.plugins.IgnoreStrategy;
 import com.baomidou.mybatisplus.core.plugins.InterceptorIgnoreHelper;
+import com.ycr.framework.context.constant.YcrAspectOrder;
 import com.ycr.framework.data.permission.annotation.DataPermission;
 import com.ycr.framework.data.permission.annotation.DataPermissionIgnore;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -10,6 +11,7 @@ import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.core.annotation.Order;
 
 import java.lang.reflect.Method;
 
@@ -31,6 +33,7 @@ import java.lang.reflect.Method;
  * @author ycr
  */
 @Aspect
+@Order(YcrAspectOrder.DATA_PERMISSION)
 public class DataPermissionAspect {
 
     /**

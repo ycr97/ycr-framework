@@ -3,6 +3,7 @@ package com.ycr.framework.log.aop;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.http.useragent.UserAgent;
 import cn.hutool.http.useragent.UserAgentUtil;
+import com.ycr.framework.context.constant.YcrAspectOrder;
 import com.ycr.framework.context.holder.UserContextHolder;
 import com.ycr.framework.context.model.UserContext;
 import com.ycr.framework.log.annotation.Log;
@@ -21,6 +22,7 @@ import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
+import org.springframework.core.annotation.Order;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -48,6 +50,7 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Aspect
+@Order(YcrAspectOrder.LOG)
 public class LogAspect {
 
     /** 脱敏占位 */

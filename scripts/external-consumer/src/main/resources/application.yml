@@ -20,7 +20,6 @@ ycr:
   auth:
     satoken:
       enabled: true
-      endpoint-policy: annotated
       session-store: redis
       auth-domain: m0-admin
   storage:

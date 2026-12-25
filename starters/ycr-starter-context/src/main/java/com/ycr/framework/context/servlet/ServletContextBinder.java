@@ -4,6 +4,7 @@ import com.ycr.framework.context.constant.ContextHeaderConstants;
 import com.ycr.framework.context.constant.ContextMdcConstants;
 import com.ycr.framework.context.enums.UserContextSource;
 import com.ycr.framework.context.holder.AppContextHolder;
+import com.ycr.framework.context.holder.AuthorizedOperationContextHolder;
 import com.ycr.framework.context.holder.TenantContextHolder;
 import com.ycr.framework.context.holder.UserContextHolder;
 import com.ycr.framework.context.model.AppContext;
@@ -41,6 +42,7 @@ public class ServletContextBinder {
         UserContextHolder.clear();
         TenantContextHolder.clear();
         AppContextHolder.clear();
+        AuthorizedOperationContextHolder.clear();
         MDC.remove(ContextMdcConstants.USER_ID);
         MDC.remove(ContextMdcConstants.TENANT_ID);
         MDC.remove(ContextMdcConstants.CLIENT_ID);

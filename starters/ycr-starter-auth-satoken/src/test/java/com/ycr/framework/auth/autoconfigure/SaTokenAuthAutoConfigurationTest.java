@@ -10,6 +10,7 @@ import com.ycr.framework.auth.resolver.SaTokenUserContextResolver;
 import com.ycr.framework.auth.session.SaTokenSessionManager;
 import com.ycr.framework.security.aspect.AuthorizeAspect;
 import com.ycr.framework.security.autoconfigure.SecurityAutoConfiguration;
+import com.ycr.framework.security.web.SecuritySessionValidator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -49,10 +50,25 @@ class SaTokenAuthAutoConfigurationTest {
                     assertThat(context).hasSingleBean(SaTokenUserContextResolver.class);
                     assertThat(context).hasSingleBean(SaTokenExceptionHandler.class);
                     assertThat(context).hasSingleBean(AuthorizeAspect.class);
+                    assertThat(context).hasSingleBean(SecuritySessionValidator.class);
                     assertThat(context).hasSingleBean(StpLogic.class);
                     assertThat(context.getBean(StpLogic.class).getLoginType()).isEqualTo(StpUtil.TYPE);
                     assertThat(context).hasSingleBean(SaTokenDao.class);
                     assertThat(context.getBean(SaTokenDao.class)).isInstanceOf(SaTokenDaoDefaultImpl.class);
+                });
+    }
+
+    @Test
+    @DisplayName("SaTokenAuthAutoConfiguration不应重复注册AuthorizeAspect")
+    void saTokenAuthAloneShouldNotRegisterDuplicateAuthorizeAspect() {
+        new ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(SaTokenAuthAutoConfiguration.class))
+                .withBean(SaTokenConfig.class, SaTokenConfig::new)
+                .withPropertyValues("ycr.auth.satoken.enabled=true")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).doesNotHaveBean(AuthorizeAspect.class);
+                    assertThat(context).hasSingleBean(SecuritySessionValidator.class);
                 });
     }
 

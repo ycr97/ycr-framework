@@ -31,6 +31,7 @@ public class YcrStartupDiagnostics implements ApplicationListener<ApplicationRea
         OPT_IN_TOGGLES.put("data.permission", "ycr.data.permission.enabled");
         OPT_IN_TOGGLES.put("data.id-generate", "ycr.id.enabled");
         OPT_IN_TOGGLES.put("encrypt", "ycr.encrypt.enabled");
+        OPT_IN_TOGGLES.put("security.route-protection", "ycr.security.route-protection-enabled");
         OPT_IN_TOGGLES.put("auth.satoken", "ycr.auth.satoken.enabled");
         OPT_IN_TOGGLES.put("storage", "ycr.storage.enabled");
         OPT_IN_TOGGLES.put("rpc.context-pass", "ycr.rpc.context-pass-enabled");

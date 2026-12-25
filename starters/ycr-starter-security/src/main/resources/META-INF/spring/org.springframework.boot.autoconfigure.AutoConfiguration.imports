@@ -1,0 +1,2 @@
+com.ycr.framework.security.autoconfigure.SecurityAutoConfiguration
+com.ycr.framework.security.autoconfigure.SecurityWebAutoConfiguration

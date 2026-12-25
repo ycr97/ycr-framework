@@ -82,7 +82,7 @@ public class ContextServletAutoConfiguration {
                 new FilterRegistrationBean<>(new ContextFilter(properties, resolverChain, contextBinder));
         registration.addUrlPatterns("/*");
         registration.setName("ycrContextFilter");
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
+        registration.setOrder(ContextFilter.DEFAULT_ORDER);
         return registration;
     }
 }

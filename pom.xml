@@ -57,6 +57,7 @@
         <module>starters/ycr-starter-web</module>
         <module>starters/ycr-starter-data-mp</module>
         <module>starters/ycr-starter-encrypt</module>
+        <module>starters/ycr-starter-security</module>
         <module>starters/ycr-starter-redis</module>
         <module>starters/ycr-starter-auth-satoken</module>
         <module>starters/ycr-starter-log</module>

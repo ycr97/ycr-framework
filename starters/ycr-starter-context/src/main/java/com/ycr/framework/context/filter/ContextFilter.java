@@ -12,6 +12,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.core.Ordered;
 
 import java.io.IOException;
 
@@ -29,6 +30,11 @@ import java.io.IOException;
  * @author ycr
  */
 public class ContextFilter implements Filter {
+
+    /**
+     * 默认过滤器顺序常量；下游或应用自定义外层过滤器应基于此常量定位，禁止硬编码跨仓魔法数字。
+     */
+    public static final int DEFAULT_ORDER = Ordered.HIGHEST_PRECEDENCE + 10;
 
     private final ContextProperties properties;
 

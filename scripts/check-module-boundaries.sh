@@ -79,6 +79,27 @@ while IFS= read -r dep; do
   esac
 done < <(runtime_dependencies "ycr-core/pom.xml")
 
+# 校验 ycr-starter-security 独立边界：不得依赖 Sa-Token / Redis / Data-MP / Auth / RPC / Spring Security
+while IFS= read -r dep; do
+  case "${dep}" in
+    sa-token*|redisson*|*redis*|mybatis*|ycr-starter-auth-satoken|ycr-starter-data-mp|ycr-starter-redis|ycr-starter-rpc|spring-security*)
+      fail "ycr-starter-security 禁止生产依赖 ${dep}"
+      ;;
+  esac
+done < <(runtime_dependencies "starters/ycr-starter-security/pom.xml")
+
+# 校验 ycr-starter-auth-satoken 传递依赖 ycr-starter-security
+if ! runtime_dependencies "starters/ycr-starter-auth-satoken/pom.xml" | grep -qx 'ycr-starter-security'; then
+  fail "ycr-starter-auth-satoken 必须声明依赖 ycr-starter-security"
+fi
+
+# 校验不存在其他模块重复打包 com.ycr.framework.security.* 主代码
+duplicate_security_sources="$(find starters ycr-core -path '*/src/main/java/com/ycr/framework/security/*.java' \
+  -not -path 'starters/ycr-starter-security/*' 2>/dev/null || true)"
+if [[ -n "${duplicate_security_sources}" ]]; then
+  fail "发现 ycr-starter-security 之外的重复 security 主源码: ${duplicate_security_sources}"
+fi
+
 # 校验 ycr-framework-bom 仅包含自有构件，不嵌套导入 ycr-platform-bom
 if grep -q 'ycr-platform-bom' build/ycr-framework-bom/pom.xml; then
   fail "ycr-framework-bom 不得嵌套导入 ycr-platform-bom"
@@ -96,4 +117,5 @@ actual_bom="$(sed -n '/<dependencyManagement>/,/<\/dependencyManagement>/p' buil
   | sed -n 's:.*<artifactId>\(ycr-[^<]*\)</artifactId>.*:\1:p' | sort)"
 [[ "$expected_bom" == "$actual_bom" ]] || fail "ycr-framework-bom 清单与 reactor 制品不一致"
 
-echo "12 模块架构边界、ycr-core 纯净性、解耦 BOM 与 parent relativePath 全部通过。"
+business_module_count="$(printf '%s\n' "${expected_bom}" | wc -l | tr -d ' ')"
+echo "${business_module_count} 个业务模块架构边界、ycr-core 纯净性、ycr-starter-security 独立边界、解耦 BOM 与 parent relativePath 全部通过。"
