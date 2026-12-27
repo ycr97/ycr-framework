@@ -120,6 +120,10 @@ record_environment_snapshot() {
       echo "framework_head=$(git -C "${framework_dir}" rev-parse HEAD)"
       echo "framework_dirty_entries=$(git -C "${framework_dir}" status --porcelain | wc -l | tr -d ' ')"
     fi
+    if [[ -d "${cloud_dir}/.git" ]]; then
+      echo "cloud_head=$(git -C "${cloud_dir}" rev-parse --verify HEAD 2>/dev/null || echo UNBORN)"
+      echo "cloud_dirty_entries=$(git -C "${cloud_dir}" status --porcelain -uall | wc -l | tr -d ' ')"
+    fi
     if [[ -d "${admin_dir}/.git" ]]; then
       echo "admin_branch=$(git -C "${admin_dir}" rev-parse --abbrev-ref HEAD)"
       echo "admin_head=$(git -C "${admin_dir}" rev-parse HEAD)"
@@ -294,19 +298,30 @@ run_framework_integration() {
 }
 
 run_cloud() {
-  if [[ -f "${cloud_dir}/pom.xml" ]]; then
-    if [[ "${mode}" == "fast" || "${mode}" == "all" ]]; then
-      (
-        cd "${cloud_dir}"
-        mvn -B -ntp "${mvn_repo_arg}" clean install | tee "${evidence_root}/workspace/cloud-reactor.log"
-      )
-      record "cloud:reactor-install" "PASS" "clean install into isolated repo"
-    fi
-    if [[ "${mode}" == "integration" || "${mode}" == "all" ]]; then
-      record "cloud:integration" "NOT_RUN" "configure cloud integration hook in P4"
-    fi
-  else
-    record "cloud:all" "NOT_RUN" "ycr-cloud repository not created yet (planned for P4; Milestone A requires Framework + Cloud)"
+  if [[ ! -f "${cloud_dir}/pom.xml" ]]; then
+    record "cloud:all" "NOT_RUN" "ycr-cloud missing; Milestone A requires Framework + Cloud"
+    return 0
+  fi
+  ensure_framework_installed_in_this_run
+  local out="${evidence_root}/cloud" started
+  mkdir -p "$out/reactor"
+  started=$(date +%s)
+  (
+    cd "${cloud_dir}"
+    mvn -B -ntp "${mvn_repo_arg}" clean install | tee "$out/reactor.log"
+    cp ycr-starter-cloud-*/target/surefire-reports/TEST-*.xml "$out/reactor/"
+  )
+  "${framework_dir}/scripts/verify-surefire-reports.sh" --context cloud --min-mtime "$started" \
+    "$out/reactor/TEST-com.ycr.cloud.context.CloudConfigurationTest.xml:com.ycr.cloud.context.CloudConfigurationTest:5" \
+    "$out/reactor/TEST-com.ycr.cloud.context.resolver.CloudResolverChainTest.xml:com.ycr.cloud.context.resolver.CloudResolverChainTest:2" \
+    "$out/reactor/TEST-com.ycr.cloud.context.sign.ContextHeaderSignerTest.xml:com.ycr.cloud.context.sign.ContextHeaderSignerTest:7" \
+    "$out/reactor/TEST-com.ycr.cloud.context.sign.RedissonContextReplayGuardTest.xml:com.ycr.cloud.context.sign.RedissonContextReplayGuardTest:3" \
+    "$out/reactor/TEST-com.ycr.cloud.rpc.RpcSecurityRoundTripTest.xml:com.ycr.cloud.rpc.RpcSecurityRoundTripTest:5" \
+    | tee "$out/surefire-summary.txt"
+  record "cloud:reactor-install" "PASS" "clean install and Cloud XML verified"
+  if [[ "${mode}" != "fast" ]]; then
+    YCR_CLOUD_EVIDENCE_DIR="$out/integration" bash "${cloud_dir}/scripts/verify-integration.sh" | tee "$out/integration.log"
+    record "cloud:integration" "PASS" "Platform + Cloud consumers, HTTP + Redis, Security + Data MP"
   fi
 }
 
@@ -556,8 +571,8 @@ elif [[ "${mode}" == "integration" ]]; then
   run_cloud
   run_admin_integration
 elif [[ "${mode}" == "all" ]]; then
-  run_admin_fast
   run_framework_integration
   run_cloud
+  run_admin_fast
   run_admin_integration
 fi

@@ -152,6 +152,50 @@ class SaTokenUserContextResolverTest {
         assertTrue(policyResolver.supports(resolveRequest(new MockHttpServletRequest("GET", "/api/status"))));
     }
 
+    @Test
+    @DisplayName("默认与自定义Token头出现重复凭据时必须拒绝401，且自定义头生效时不误判无关Authorization头")
+    void duplicateAndCustomTokenHeadersShouldFollowActualConfiguredTokenName() {
+        // 1. 默认 Authorization 头重复 -> 拒绝 401 且不查会话
+        MockHttpServletRequest dupDefault = new MockHttpServletRequest("GET", "/api/orders");
+        dupDefault.addHeader("Authorization", "Bearer token-1");
+        dupDefault.addHeader("Authorization", "Bearer token-2");
+        ContextAuthException dupDefaultEx = assertThrows(ContextAuthException.class,
+                () -> resolver.resolve(resolveRequest(dupDefault)));
+        assertEquals(401, dupDefaultEx.getHttpStatus());
+        verify(sessionManager, never()).findUserContext(any());
+
+        // 2. 自定义 Token Header 名（X-Auth-Token）：有效凭据正常解析，无关 Authorization 头不干扰
+        SaTokenUserContextResolver customResolver = new SaTokenUserContextResolver(
+                sessionManager,
+                new SaTokenConfig().setTokenName("X-Auth-Token").setTokenPrefix("Bearer"));
+        UserContext expected = user(2002L, 20L, "tenant-b");
+        when(sessionManager.findUserContext("custom-valid")).thenReturn(expected);
+
+        MockHttpServletRequest customValid = new MockHttpServletRequest("GET", "/api/orders");
+        customValid.addHeader("X-Auth-Token", "Bearer custom-valid");
+        customValid.addHeader("Authorization", "Basic unrelated-upstream");
+        assertSame(expected, customResolver.resolve(resolveRequest(customValid)));
+
+        // 无 X-Auth-Token 但有无关 Authorization 头 -> 视为未提供本地凭据（返回 null）
+        MockHttpServletRequest unrelatedOnly = new MockHttpServletRequest("GET", "/api/public");
+        unrelatedOnly.addHeader("Authorization", "Basic unrelated-upstream");
+        assertNull(customResolver.resolve(resolveRequest(unrelatedOnly)));
+
+        // 3. 自定义 Token Header 无效凭据 -> 401
+        MockHttpServletRequest customInvalid = new MockHttpServletRequest("GET", "/api/orders");
+        customInvalid.addHeader("X-Auth-Token", "Bearer unknown-token");
+        when(sessionManager.findUserContext("unknown-token")).thenReturn(null);
+        assertEquals(401, assertThrows(ContextAuthException.class,
+                () -> customResolver.resolve(resolveRequest(customInvalid))).getHttpStatus());
+
+        // 4. 自定义 Token Header 重复 -> 401
+        MockHttpServletRequest dupCustom = new MockHttpServletRequest("GET", "/api/orders");
+        dupCustom.addHeader("X-Auth-Token", "Bearer custom-valid");
+        dupCustom.addHeader("X-Auth-Token", "Bearer custom-other");
+        assertEquals(401, assertThrows(ContextAuthException.class,
+                () -> customResolver.resolve(resolveRequest(dupCustom))).getHttpStatus());
+    }
+
     private UserContextResolveRequest resolveRequest(MockHttpServletRequest request) {
         return new UserContextResolveRequest(request, "trace");
     }

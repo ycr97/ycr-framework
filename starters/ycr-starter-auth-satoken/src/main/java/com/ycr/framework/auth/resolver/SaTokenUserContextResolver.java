@@ -13,6 +13,7 @@ import com.ycr.framework.context.resolver.UserContextResolver;
 import org.springframework.core.Ordered;
 import org.springframework.util.StringUtils;
 
+import java.util.Enumeration;
 import java.util.List;
 
 /**
@@ -63,9 +64,14 @@ public class SaTokenUserContextResolver implements UserContextResolver {
 
     @Override
     public UserContext resolve(UserContextResolveRequest request) {
-        String rawValue = request.getRequest().getHeader(saTokenConfig.getTokenName());
-        if (rawValue == null) {
+        String tokenName = saTokenConfig.getTokenName();
+        Enumeration<String> headerValues = request.getRequest().getHeaders(tokenName);
+        if (headerValues == null || !headerValues.hasMoreElements()) {
             return null;
+        }
+        String rawValue = headerValues.nextElement();
+        if (headerValues.hasMoreElements()) {
+            throw new ContextAuthException("认证凭据头重复");
         }
         String token = extractAndValidateToken(rawValue);
         UserContext userContext;
