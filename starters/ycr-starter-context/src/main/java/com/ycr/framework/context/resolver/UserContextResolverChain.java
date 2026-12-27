@@ -1,17 +1,13 @@
 package com.ycr.framework.context.resolver;
 
-import com.ycr.framework.context.enums.SecurityMode;
-import com.ycr.framework.context.enums.UserContextSource;
-import com.ycr.framework.context.exception.ContextAuthException;
 import com.ycr.framework.context.model.UserContext;
-import com.ycr.framework.context.security.UserContextIdentityVerifier;
 import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 用户上下文解析链。
+ * 用户上下文解析链（Framework 默认本地单来源策略，可由扩展模块如 ycr-cloud 整体替换 Bean 接管多来源组合）。
  *
  * @author ycr
  */
@@ -25,12 +21,9 @@ public class UserContextResolverChain {
     }
 
     /**
-     * 按安全模式解析用户上下文。
+     * 按顺序调用支持的解析器，返回首个已验证用户上下文；若解析器显式抛出认证或依赖异常则直接向上中止。
      */
     public UserContext resolve(UserContextResolveRequest request) {
-        if (request.getSecurityMode() == SecurityMode.MIXED) {
-            return resolveMixed(request);
-        }
         for (UserContextResolver resolver : resolvers) {
             if (!resolver.supports(request)) {
                 continue;
@@ -43,31 +36,7 @@ public class UserContextResolverChain {
         return null;
     }
 
-    private UserContext resolveMixed(UserContextResolveRequest request) {
-        UserContext signed = null;
-        UserContext token = null;
-        for (UserContextResolver resolver : resolvers) {
-            if (!resolver.supports(request)) {
-                continue;
-            }
-            UserContext userContext = resolver.resolve(request);
-            if (userContext == null) {
-                continue;
-            }
-            if (UserContextSource.GATEWAY_HEADER.name().equals(userContext.getSource())) {
-                signed = firstNonNull(signed, userContext);
-            } else if (UserContextSource.TOKEN.name().equals(userContext.getSource())) {
-                token = firstNonNull(token, userContext);
-            }
-        }
-        if (signed != null && token != null) {
-            UserContextIdentityVerifier.verifyCompatible(signed, token);
-        }
-        return signed != null ? signed : token;
+    protected List<UserContextResolver> getResolvers() {
+        return List.copyOf(resolvers);
     }
-
-    private UserContext firstNonNull(UserContext current, UserContext candidate) {
-        return current != null ? current : candidate;
-    }
-
 }

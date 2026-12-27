@@ -1,22 +1,21 @@
 package com.ycr.framework.context.filter;
 
-import com.ycr.framework.context.autoconfigure.ContextProperties;
-import com.ycr.framework.context.constant.ContextHeaderConstants;
 import com.ycr.framework.context.constant.ContextMdcConstants;
-import com.ycr.framework.context.enums.SecurityMode;
+import com.ycr.framework.context.enums.UserContextSource;
 import com.ycr.framework.context.exception.ContextAuthException;
-import com.ycr.framework.context.holder.AppContextHolder;
+import com.ycr.framework.context.holder.AuthorizedOperationContextHolder;
 import com.ycr.framework.context.holder.TenantContextHolder;
 import com.ycr.framework.context.holder.UserContextHolder;
+import com.ycr.framework.context.model.AuthorizedOperationContext;
+import com.ycr.framework.context.model.TenantContext;
 import com.ycr.framework.context.model.UserContext;
-import com.ycr.framework.context.resolver.SignedHeaderUserContextResolver;
+import com.ycr.framework.context.resolver.UserContextResolveRequest;
 import com.ycr.framework.context.resolver.UserContextResolver;
 import com.ycr.framework.context.resolver.UserContextResolverChain;
-import com.ycr.framework.context.sign.ContextHeaderSigner;
-import com.ycr.framework.context.sign.ContextHeaderSnapshot;
+import com.ycr.framework.trace.util.TraceUtils;
 import jakarta.servlet.FilterChain;
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -24,225 +23,259 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 上下文过滤器测试
- *
- * <p>用 {@link MockHttpServletRequest} 模拟带身份头的请求，在自定义 {@link FilterChain} 内部
- * 捕获「请求处理期间」的上下文快照，从而验证：签名上下文还原、安全模式隔离、请求结束清理。</p>
+ * 上下文过滤器本地生命周期与 Filter 阶段失败语义测试。
  */
 class ContextFilterTest {
 
-    private static final String SECRET = "context-secret";
-
     @AfterEach
     void tearDown() {
-        // 防止个别断言失败时上下文外泄影响其它用例
         UserContextHolder.clear();
         TenantContextHolder.clear();
-        AppContextHolder.clear();
+        AuthorizedOperationContextHolder.clear();
         MDC.clear();
     }
 
-    private ContextProperties gatewayTrustProperties() {
-        ContextProperties properties = new ContextProperties();
-        properties.setSecurityMode(SecurityMode.GATEWAY_TRUST);
-        properties.getHeaderSign().setSecret(SECRET);
-        properties.getHeaderSign().setAudience("order-service");
-        return properties;
+    private ContextFilter filter(UserContextResolver resolver) {
+        return new ContextFilter(new UserContextResolverChain(List.of(resolver)));
     }
 
-    private ContextFilter filter(ContextProperties properties) {
-        List<UserContextResolver> resolvers = List.of(
-                new SignedHeaderUserContextResolver(properties, new ContextHeaderSigner(), (nonce, ttl) -> false));
-        return new ContextFilter(properties, new UserContextResolverChain(resolvers));
-    }
+    private UserContextResolver fixedResolver(UserContext resolvedUser) {
+        return new UserContextResolver() {
+            @Override
+            public boolean supports(UserContextResolveRequest request) {
+                return true;
+            }
 
-    private MockHttpServletRequest signedRequest() {
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.setMethod("GET");
-        request.setRequestURI("/api/orders");
-        request.addHeader(ContextHeaderConstants.HEADER_USER_ID, "100");
-        request.addHeader(ContextHeaderConstants.HEADER_USERNAME, "alice");
-        request.addHeader(ContextHeaderConstants.HEADER_NICKNAME, "Alice");
-        request.addHeader(ContextHeaderConstants.HEADER_ROLES, "admin,user");
-        request.addHeader(ContextHeaderConstants.HEADER_PERMISSIONS, "order:create,order:update");
-        request.addHeader(ContextHeaderConstants.HEADER_DEPT_ID, "9");
-        request.addHeader(ContextHeaderConstants.HEADER_TENANT_ID, "1");
-        request.addHeader(ContextHeaderConstants.HEADER_TENANT_CODE, "tenant-a");
-        request.addHeader(ContextHeaderConstants.HEADER_APP_ID, "app-x");
-        request.addHeader(ContextHeaderConstants.HEADER_CLIENT_ID, "web");
-        request.addHeader(ContextHeaderConstants.HEADER_TRACE_ID, "trace-1");
-
-        String timestamp = String.valueOf(System.currentTimeMillis());
-        String nonce = "nonce-1";
-        request.addHeader(ContextHeaderConstants.HEADER_CONTEXT_TIMESTAMP, timestamp);
-        request.addHeader(ContextHeaderConstants.HEADER_CONTEXT_NONCE, nonce);
-        request.addHeader(ContextHeaderConstants.HEADER_CONTEXT_AUDIENCE, "order-service");
-
-        ContextHeaderSnapshot snapshot = new ContextHeaderSnapshot();
-        snapshot.setMethod("GET");
-        snapshot.setPath("/api/orders");
-        snapshot.setAudience("order-service");
-        snapshot.setTimestamp(timestamp);
-        snapshot.setNonce(nonce);
-        snapshot.setUserId("100");
-        snapshot.setUsername("alice");
-        snapshot.setNickname("Alice");
-        snapshot.setTenantId("1");
-        snapshot.setTenantCode("tenant-a");
-        snapshot.setDeptId("9");
-        snapshot.setRoles("admin,user");
-        snapshot.setPermissions("order:create,order:update");
-        snapshot.setClientId("web");
-        snapshot.setAppId("app-x");
-        snapshot.setTraceId("trace-1");
-        request.addHeader(ContextHeaderConstants.HEADER_CONTEXT_SIGNATURE,
-                new ContextHeaderSigner().sign(snapshot, SECRET));
-        return request;
-    }
-
-    @Test
-    @DisplayName("gatewayTrust签名正确时应从请求头还原上下文")
-    void shouldMatchExpectedBehavior001() throws Exception {
-        ContextFilter filter = filter(gatewayTrustProperties());
-
-        AtomicReference<UserContext> seen = new AtomicReference<>();
-        AtomicReference<String> seenTenant = new AtomicReference<>();
-        AtomicReference<String> seenApp = new AtomicReference<>();
-        FilterChain chain = (req, resp) -> {
-            seen.set(UserContextHolder.get());
-            seenTenant.set(TenantContextHolder.get() != null ? TenantContextHolder.get().getTenantCode() : null);
-            seenApp.set(AppContextHolder.get() != null ? AppContextHolder.get().getAppId() : null);
+            @Override
+            public UserContext resolve(UserContextResolveRequest request) {
+                return resolvedUser;
+            }
         };
+    }
 
-        filter.doFilter(signedRequest(), new MockHttpServletResponse(), chain);
-
-        UserContext user = seen.get();
-        assertNotNull(user, "请求处理期间应已还原用户上下文");
-        assertEquals(100L, user.getUserId());
-        assertEquals("alice", user.getUsername());
-        assertEquals("Alice", user.getNickname());
-        assertEquals(Set.of("admin", "user"), user.getRoles());
-        assertEquals(Set.of("order:create", "order:update"), user.getPermissions());
-        assertEquals(9L, user.getDeptId());
-        assertEquals(1L, user.getTenantId());
-        assertEquals("web", user.getClientId());
-        assertEquals("tenant-a", seenTenant.get());
-        assertEquals("app-x", seenApp.get());
+    private UserContext verifiedUser(Long userId, Long tenantId, String tenantCode) {
+        UserContext user = new UserContext();
+        user.setUserId(userId);
+        user.setUsername("user-" + userId);
+        user.setNickname("User " + userId);
+        user.setRoles(Set.of("admin", "user"));
+        user.setPermissions(Set.of("order:create", "order:update"));
+        user.setDeptId(9L);
+        user.setTenantId(tenantId);
+        user.setTenantCode(tenantCode);
+        user.setClientId("web");
+        user.setSource(UserContextSource.TOKEN.name());
+        return user;
     }
 
     @Test
-    @DisplayName("tokenVerify模式应忽略裸身份头")
-    void shouldMatchExpectedBehavior002() throws Exception {
-        ContextProperties properties = new ContextProperties();
-        properties.setSecurityMode(SecurityMode.TOKEN_VERIFY);
-        ContextFilter filter = filter(properties);
+    @DisplayName("本地解析成功时应绑定已验证用户与租户上下文忽略冲突外部头并在请求结束后清理")
+    void shouldBindVerifiedContextIgnoreConflictingHeadersAndClearAfterRequest() throws Exception {
+        ContextFilter filter = filter(fixedResolver(verifiedUser(100L, 1L, "tenant-a")));
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/orders");
+        request.addHeader(TraceUtils.HEADER_TRACE_ID, "trace-1");
+        request.addHeader("X-User-Id", "999");
+        request.addHeader("X-Tenant-Id", "888");
+        request.addHeader("X-Tenant-Code", "tenant-evil");
 
-        AtomicReference<UserContext> seen = new AtomicReference<>();
-        FilterChain chain = (req, resp) -> seen.set(UserContextHolder.get());
-
-        filter.doFilter(signedRequest(), new MockHttpServletResponse(), chain);
-
-        assertNull(seen.get(), "token-verify 不应信任请求头，上下文应为空");
-    }
-
-    @Test
-    @DisplayName("gatewayTrust签名缺失时应拒绝请求")
-    void shouldMatchExpectedBehavior003() {
-        ContextFilter filter = filter(gatewayTrustProperties());
-        MockHttpServletRequest request = signedRequest();
-        request.removeHeader(ContextHeaderConstants.HEADER_CONTEXT_SIGNATURE);
-
-        assertThrows(ContextAuthException.class,
-                () -> filter.doFilter(request, new MockHttpServletResponse(), (req, resp) -> {
-                }));
-    }
-
-    @Test
-    @DisplayName("已签名附加上下文被篡改时应拒绝请求")
-    void shouldMatchExpectedBehavior004() {
-        ContextFilter filter = filter(gatewayTrustProperties());
-        MockHttpServletRequest request = signedRequest();
-        request.removeHeader(ContextHeaderConstants.HEADER_APP_ID);
-        request.addHeader(ContextHeaderConstants.HEADER_APP_ID, "app-evil");
-
-        assertThrows(ContextAuthException.class,
-                () -> filter.doFilter(request, new MockHttpServletResponse(), (req, resp) -> {
-                }));
-    }
-
-    @Test
-    @DisplayName("验签失败时不得占用nonce")
-    void shouldMatchExpectedBehavior005() {
-        ContextProperties properties = gatewayTrustProperties();
-        AtomicInteger replayChecks = new AtomicInteger();
-        SignedHeaderUserContextResolver resolver = new SignedHeaderUserContextResolver(
-                properties,
-                new ContextHeaderSigner(),
-                (nonce, ttl) -> {
-                    replayChecks.incrementAndGet();
-                    return false;
-                });
-        MockHttpServletRequest request = signedRequest();
-        request.removeHeader(ContextHeaderConstants.HEADER_CONTEXT_SIGNATURE);
-        request.addHeader(ContextHeaderConstants.HEADER_CONTEXT_SIGNATURE, "invalid");
-
-        assertThrows(ContextAuthException.class,
-                () -> resolver.resolve(new com.ycr.framework.context.resolver.UserContextResolveRequest(
-                        request, SecurityMode.GATEWAY_TRUST, "trace-1")));
-        assertEquals(0, replayChecks.get());
-    }
-
-    @Test
-    @DisplayName("请求结束后应清理上下文")
-    void shouldMatchExpectedBehavior006() throws Exception {
-        ContextFilter filter = filter(gatewayTrustProperties());
-
-        // 链内确认确实被还原过
-        AtomicReference<UserContext> seen = new AtomicReference<>();
-        filter.doFilter(signedRequest(), new MockHttpServletResponse(),
-                (req, resp) -> seen.set(UserContextHolder.get()));
-
-        assertNotNull(seen.get(), "前置条件：请求处理期间应已还原");
-        assertNull(UserContextHolder.get(), "请求结束后用户上下文应被清理");
-        assertNull(TenantContextHolder.get(), "请求结束后租户上下文应被清理");
-        assertNull(AppContextHolder.get(), "请求结束后应用上下文应被清理");
-    }
-
-    @Test
-    @DisplayName("链路抛异常时仍应清理上下文")
-    void shouldMatchExpectedBehavior007() {
-        ContextFilter filter = filter(gatewayTrustProperties());
-
+        AtomicReference<UserContext> seenUser = new AtomicReference<>();
+        AtomicReference<TenantContext> seenTenant = new AtomicReference<>();
         FilterChain chain = (req, resp) -> {
-            throw new RuntimeException("业务异常");
-        };
-
-        assertThrows(RuntimeException.class,
-                () -> filter.doFilter(signedRequest(), new MockHttpServletResponse(), chain));
-        assertNull(UserContextHolder.get(), "异常路径下用户上下文也必须被清理");
-        assertNull(TenantContextHolder.get(), "异常路径下租户上下文也必须被清理");
-        assertNull(AppContextHolder.get(), "异常路径下应用上下文也必须被清理");
-    }
-
-    @Test
-    @DisplayName("用户租户客户端应在链内写入Mdc并在链外清理")
-    void shouldMatchExpectedBehavior008() throws Exception {
-        ContextFilter filter = filter(gatewayTrustProperties());
-
-        filter.doFilter(signedRequest(), new MockHttpServletResponse(), (req, resp) -> {
+            seenUser.set(UserContextHolder.get());
+            seenTenant.set(TenantContextHolder.get());
             assertEquals("100", MDC.get(ContextMdcConstants.USER_ID));
             assertEquals("1", MDC.get(ContextMdcConstants.TENANT_ID));
             assertEquals("web", MDC.get(ContextMdcConstants.CLIENT_ID));
-        });
+        };
 
+        filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+        assertNotNull(seenUser.get());
+        assertEquals(100L, seenUser.get().getUserId());
+        assertNotNull(seenTenant.get());
+        assertEquals(1L, seenTenant.get().getTenantId());
+        assertEquals("tenant-a", seenTenant.get().getTenantCode());
+
+        assertNull(UserContextHolder.get());
+        assertNull(TenantContextHolder.get());
+        assertNull(AuthorizedOperationContextHolder.current());
         assertNull(MDC.get(ContextMdcConstants.USER_ID));
         assertNull(MDC.get(ContextMdcConstants.TENANT_ID));
         assertNull(MDC.get(ContextMdcConstants.CLIENT_ID));
+    }
+
+    @Test
+    @DisplayName("Filter阶段认证失败应直接返回401统一R结构且不进入下游也不泄露原始Token")
+    void shouldWriteUniform401ResponseAtFilterStageWithoutInvokingDownstream() throws Exception {
+        ContextFilter filter = filter(new UserContextResolver() {
+            @Override
+            public boolean supports(UserContextResolveRequest request) {
+                return true;
+            }
+
+            @Override
+            public UserContext resolve(UserContextResolveRequest request) {
+                throw new ContextAuthException("认证凭据已失效或无效");
+            }
+        });
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/public");
+        request.addHeader("Authorization", "Bearer super-secret-token-value");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicBoolean downstreamInvoked = new AtomicBoolean(false);
+
+        filter.doFilter(request, response, (req, resp) -> downstreamInvoked.set(true));
+
+        assertFalse(downstreamInvoked.get());
+        assertEquals(401, response.getStatus());
+        assertTrue(response.getContentType().startsWith("application/json"));
+        String body = response.getContentAsString();
+        assertTrue(body.contains("\"code\":\"AUTH_UNAUTHORIZED\""));
+        assertTrue(body.contains("\"success\":false"));
+        assertFalse(body.contains("super-secret-token-value"));
+        assertNull(UserContextHolder.get());
+        assertNull(TenantContextHolder.get());
+    }
+
+    @Test
+    @DisplayName("响应已提交时认证失败处理器不得重复写入响应体")
+    void shouldNotWriteAgainWhenResponseAlreadyCommitted() throws Exception {
+        DefaultContextAuthFailureHandler handler = new DefaultContextAuthFailureHandler();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        response.setStatus(503);
+        response.getWriter().write("already-written");
+        response.flushBuffer();
+
+        handler.handle(new MockHttpServletRequest("GET", "/api/orders"), response,
+                new ContextAuthException("invalid"));
+
+        assertEquals(503, response.getStatus());
+        assertEquals("already-written", response.getContentAsString());
+    }
+
+    @Test
+    @DisplayName("身份校验依赖故障时不得伪装为401必须继续向外层传播并清理上下文")
+    void shouldPropagateDependencyFailureWithoutConvertingTo401() {
+        UserContextHolder.set(verifiedUser(1L, 1L, "stale"));
+        ContextFilter filter = filter(new UserContextResolver() {
+            @Override
+            public boolean supports(UserContextResolveRequest request) {
+                return true;
+            }
+
+            @Override
+            public UserContext resolve(UserContextResolveRequest request) {
+                throw new IllegalStateException("redis connection refused");
+            }
+        });
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThrows(IllegalStateException.class,
+                () -> filter.doFilter(new MockHttpServletRequest("GET", "/api/orders"), response,
+                        (req, resp) -> {
+                        }));
+        assertNull(UserContextHolder.get());
+        assertNull(TenantContextHolder.get());
+    }
+
+    @Test
+    @DisplayName("同线程连续不同租户与用户请求以及异常退出后均不得串号且保留外部APMTrace")
+    void shouldIsolateConsecutiveRequestsAndPreserveExternalTrace() throws Exception {
+        MDC.put("traceId", "external-apm-trace");
+        ContextFilter firstFilter = filter(fixedResolver(verifiedUser(101L, 10L, "t-10")));
+        ContextFilter secondFilter = filter(fixedResolver(verifiedUser(202L, 20L, "t-20")));
+
+        firstFilter.doFilter(new MockHttpServletRequest("GET", "/api/a"), new MockHttpServletResponse(),
+                (req, resp) -> {
+                    assertEquals(101L, UserContextHolder.getUserId());
+                    assertEquals(10L, TenantContextHolder.getTenantId());
+                    assertEquals("t-10", TenantContextHolder.get().getTenantCode());
+                    AuthorizedOperationContextHolder.push(AuthorizedOperationContext.unique("order:read"));
+                });
+        assertNull(UserContextHolder.get());
+        assertNull(TenantContextHolder.get());
+        assertNull(AuthorizedOperationContextHolder.current());
+
+        assertThrows(RuntimeException.class, () ->
+                secondFilter.doFilter(new MockHttpServletRequest("GET", "/api/b"), new MockHttpServletResponse(),
+                        (req, resp) -> {
+                            assertEquals(202L, UserContextHolder.getUserId());
+                            assertEquals(20L, TenantContextHolder.getTenantId());
+                            assertEquals("t-20", TenantContextHolder.get().getTenantCode());
+                            assertNull(AuthorizedOperationContextHolder.current());
+                            throw new RuntimeException("biz failure");
+                        }));
+        assertNull(UserContextHolder.get());
+        assertNull(TenantContextHolder.get());
+        assertEquals("external-apm-trace", MDC.get("traceId"));
+    }
+
+    @Test
+    @DisplayName("身份恢复阶段依赖异常由专用处理器返回503且不误拦截下游业务异常")
+    void shouldDelegateIdentityResolutionDependencyFailureWithoutInterceptingDownstreamErrors() throws Exception {
+        AtomicBoolean handledResolution = new AtomicBoolean(false);
+        ContextResolutionErrorHandler errorHandler = (req, resp, ex) -> {
+            handledResolution.set(true);
+            resp.setStatus(503);
+            resp.setHeader("Cache-Control", "no-store");
+            resp.getWriter().write("{\"code\":\"AUTH_UNAVAILABLE\"}");
+            return true;
+        };
+
+        // 1. 身份恢复阶段抛依赖异常 -> 由 resolutionErrorHandler 处理并返回 503，不进入下游，上下文无残留
+        ContextFilter failingRestoreFilter = new ContextFilter(
+                new UserContextResolverChain(List.of(new UserContextResolver() {
+                    @Override
+                    public boolean supports(UserContextResolveRequest request) {
+                        return true;
+                    }
+
+                    @Override
+                    public UserContext resolve(UserContextResolveRequest request) {
+                        throw new IllegalStateException("redis timeout during restore");
+                    }
+                })),
+                new com.ycr.framework.context.servlet.ServletContextBinder(),
+                new DefaultContextAuthFailureHandler(),
+                errorHandler);
+        UserContextHolder.set(verifiedUser(1L, 1L, "stale"));
+        MockHttpServletResponse restoreResp = new MockHttpServletResponse();
+        AtomicBoolean downstreamCalled = new AtomicBoolean(false);
+        failingRestoreFilter.doFilter(new MockHttpServletRequest("GET", "/api/status"), restoreResp,
+                (req, resp) -> downstreamCalled.set(true));
+
+        assertTrue(handledResolution.get());
+        assertFalse(downstreamCalled.get());
+        assertEquals(503, restoreResp.getStatus());
+        assertEquals("no-store", restoreResp.getHeader("Cache-Control"));
+        assertTrue(restoreResp.getContentAsString().contains("AUTH_UNAVAILABLE"));
+        assertNull(UserContextHolder.get());
+        assertNull(TenantContextHolder.get());
+
+        // 2. 身份恢复成功但下游业务抛出依赖异常 -> 不得被 resolutionErrorHandler 误截获，继续原样抛出
+        handledResolution.set(false);
+        ContextFilter downstreamFailFilter = new ContextFilter(
+                new UserContextResolverChain(List.of(fixedResolver(null))),
+                new com.ycr.framework.context.servlet.ServletContextBinder(),
+                new DefaultContextAuthFailureHandler(),
+                errorHandler);
+        MockHttpServletResponse downstreamResp = new MockHttpServletResponse();
+        assertThrows(IllegalStateException.class, () ->
+                downstreamFailFilter.doFilter(new MockHttpServletRequest("GET", "/api/public-data"), downstreamResp,
+                        (req, resp) -> {
+                            throw new IllegalStateException("downstream db failure");
+                        }));
+        assertFalse(handledResolution.get());
+        assertNull(UserContextHolder.get());
     }
 }

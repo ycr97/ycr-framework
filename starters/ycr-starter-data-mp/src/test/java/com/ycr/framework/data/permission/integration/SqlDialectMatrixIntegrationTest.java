@@ -6,8 +6,10 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.plugins.inner.DataPermissionInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.TenantLineInnerInterceptor;
+import com.ycr.framework.context.holder.AuthorizedOperationContextHolder;
 import com.ycr.framework.context.holder.TenantContextHolder;
 import com.ycr.framework.context.holder.UserContextHolder;
+import com.ycr.framework.context.model.AuthorizedOperationContext;
 import com.ycr.framework.context.model.TenantContext;
 import com.ycr.framework.context.model.UserContext;
 import com.ycr.framework.data.permission.rule.DataPermissionRule;
@@ -109,10 +111,12 @@ class SqlDialectMatrixIntegrationTest {
         UserContext user = new UserContext();
         user.setUserId(1001L);
         UserContextHolder.set(user);
+        AuthorizedOperationContextHolder.push(AuthorizedOperationContext.unique("order:read"));
     }
 
     @AfterEach
     void clearContext() {
+        AuthorizedOperationContextHolder.clear();
         UserContextHolder.clear();
         TenantContextHolder.clear();
     }

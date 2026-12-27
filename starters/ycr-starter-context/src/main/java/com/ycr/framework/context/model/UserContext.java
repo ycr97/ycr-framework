@@ -21,6 +21,8 @@ public class UserContext implements Serializable {
 
     private Long tenantId;
 
+    private String tenantCode;
+
     private Long deptId;
 
     private Set<String> roles;

@@ -161,8 +161,12 @@ run_framework_fast() {
     cd "${framework_dir}"
     mvn -B -ntp "${mvn_repo_arg}" clean install | tee "${evidence_root}/framework/framework-reactor.log"
   )
+  # V2：在后续 Redis/SQL 集成专项覆盖 target/surefire-reports 之前，先独立归档原始 Reactor Surefire XML
+  mkdir -p "${evidence_root}/framework/reactor-raw-surefire-reports"
+  find "${framework_dir}" -path '*/target/surefire-reports/TEST-*.xml' -not -path '*/external-consumer/*' \
+    -exec cp -pf {} "${evidence_root}/framework/reactor-raw-surefire-reports/" \;
   FRAMEWORK_INSTALLED_IN_THIS_RUN=true
-  record "framework:reactor-install" "PASS" "reactor clean install into isolated repo"
+  record "framework:reactor-install" "PASS" "reactor clean install into isolated repo (raw XML archived)"
 
   echo ">>> [Framework:fast] Autoconfiguration & dependency convergence checks"
   (
@@ -241,10 +245,14 @@ run_framework_integration() {
   local sql_txt_1="${framework_dir}/starters/ycr-starter-data-mp/target/surefire-reports/com.ycr.framework.data.permission.integration.SqlDialectMatrixIntegrationTest.txt"
   local sql_xml_2="${framework_dir}/starters/ycr-starter-data-mp/target/surefire-reports/TEST-com.ycr.framework.data.permission.integration.CustomInterceptorSqlDialectIntegrationTest.xml"
   local sql_txt_2="${framework_dir}/starters/ycr-starter-data-mp/target/surefire-reports/com.ycr.framework.data.permission.integration.CustomInterceptorSqlDialectIntegrationTest.txt"
+  local sql_xml_3="${framework_dir}/starters/ycr-starter-data-mp/target/surefire-reports/TEST-com.ycr.framework.data.permission.integration.DataPermissionExecutionContractDialectIntegrationTest.xml"
+  local sql_txt_3="${framework_dir}/starters/ycr-starter-data-mp/target/surefire-reports/com.ycr.framework.data.permission.integration.DataPermissionExecutionContractDialectIntegrationTest.txt"
+  local sql_xml_4="${framework_dir}/starters/ycr-starter-data-mp/target/surefire-reports/TEST-com.ycr.framework.data.permission.integration.SecurityAopDataPermissionDialectIntegrationTest.xml"
+  local sql_txt_4="${framework_dir}/starters/ycr-starter-data-mp/target/surefire-reports/com.ycr.framework.data.permission.integration.SecurityAopDataPermissionDialectIntegrationTest.txt"
 
   for db in mysql postgresql; do
     echo ">>> [Framework:integration] Running SQL dialect integration tests (${db})"
-    rm -f "${sql_xml_1}" "${sql_txt_1}" "${sql_xml_2}" "${sql_txt_2}"
+    rm -f "${sql_xml_1}" "${sql_txt_1}" "${sql_xml_2}" "${sql_txt_2}" "${sql_xml_3}" "${sql_txt_3}" "${sql_xml_4}" "${sql_txt_4}"
     local sql_start_epoch
     sql_start_epoch="$(date +%s)"
     local sql_rc=0
@@ -253,10 +261,10 @@ run_framework_integration() {
       YCR_DIALECT_INTEGRATION_TESTS=true \
       YCR_TEST_DATABASE="${db}" \
         mvn -B -ntp "${mvn_repo_arg}" -pl :ycr-starter-data-mp test \
-        -Dtest='SqlDialectMatrixIntegrationTest,CustomInterceptorSqlDialectIntegrationTest' \
+        -Dtest='SqlDialectMatrixIntegrationTest,CustomInterceptorSqlDialectIntegrationTest,DataPermissionExecutionContractDialectIntegrationTest,SecurityAopDataPermissionDialectIntegrationTest' \
         | tee "${evidence_root}/${db}/sql-${db}-it.log"
     ) || sql_rc=$?
-    preserve_files "${evidence_root}/${db}/surefire-reports" "${sql_xml_1}" "${sql_txt_1}" "${sql_xml_2}" "${sql_txt_2}"
+    preserve_files "${evidence_root}/${db}/surefire-reports" "${sql_xml_1}" "${sql_txt_1}" "${sql_xml_2}" "${sql_txt_2}" "${sql_xml_3}" "${sql_txt_3}" "${sql_xml_4}" "${sql_txt_4}"
     if [[ "${sql_rc}" -ne 0 ]]; then
       return "${sql_rc}"
     fi
@@ -268,9 +276,11 @@ run_framework_integration() {
         --expect-dialect "${db}" \
         "${evidence_root}/${db}/surefire-reports/TEST-com.ycr.framework.data.permission.integration.SqlDialectMatrixIntegrationTest.xml:com.ycr.framework.data.permission.integration.SqlDialectMatrixIntegrationTest:3" \
         "${evidence_root}/${db}/surefire-reports/TEST-com.ycr.framework.data.permission.integration.CustomInterceptorSqlDialectIntegrationTest.xml:com.ycr.framework.data.permission.integration.CustomInterceptorSqlDialectIntegrationTest:1" \
+        "${evidence_root}/${db}/surefire-reports/TEST-com.ycr.framework.data.permission.integration.DataPermissionExecutionContractDialectIntegrationTest.xml:com.ycr.framework.data.permission.integration.DataPermissionExecutionContractDialectIntegrationTest:5" \
+        "${evidence_root}/${db}/surefire-reports/TEST-com.ycr.framework.data.permission.integration.SecurityAopDataPermissionDialectIntegrationTest.xml:com.ycr.framework.data.permission.integration.SecurityAopDataPermissionDialectIntegrationTest:5" \
         | tee "${evidence_root}/${db}/surefire-summary.txt"
     )
-    record "framework:sql-${db}-it" "PASS" "Matrix(3) + CustomInterceptor(1) = 4 executed, ${db} JDBC metadata verified, isolated XML archived"
+    record "framework:sql-${db}-it" "PASS" "Matrix(3) + CustomInterceptor(1) + DataPermContract(5) + SecurityAop(5) = 14 executed, ${db} JDBC metadata verified, isolated XML archived"
   done
 
   echo ">>> [Framework:integration] Running external consumer container regression"

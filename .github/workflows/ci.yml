@@ -96,12 +96,18 @@ jobs:
             starters/ycr-starter-data-mp/target/surefire-reports/TEST-com.ycr.framework.data.permission.integration.SqlDialectMatrixIntegrationTest.xml \
             starters/ycr-starter-data-mp/target/surefire-reports/com.ycr.framework.data.permission.integration.SqlDialectMatrixIntegrationTest.txt \
             starters/ycr-starter-data-mp/target/surefire-reports/TEST-com.ycr.framework.data.permission.integration.CustomInterceptorSqlDialectIntegrationTest.xml \
-            starters/ycr-starter-data-mp/target/surefire-reports/com.ycr.framework.data.permission.integration.CustomInterceptorSqlDialectIntegrationTest.txt
+            starters/ycr-starter-data-mp/target/surefire-reports/com.ycr.framework.data.permission.integration.CustomInterceptorSqlDialectIntegrationTest.txt \
+            starters/ycr-starter-data-mp/target/surefire-reports/TEST-com.ycr.framework.data.permission.integration.DataPermissionExecutionContractDialectIntegrationTest.xml \
+            starters/ycr-starter-data-mp/target/surefire-reports/com.ycr.framework.data.permission.integration.DataPermissionExecutionContractDialectIntegrationTest.txt \
+            starters/ycr-starter-data-mp/target/surefire-reports/TEST-com.ycr.framework.data.permission.integration.SecurityAopDataPermissionDialectIntegrationTest.xml \
+            starters/ycr-starter-data-mp/target/surefire-reports/com.ycr.framework.data.permission.integration.SecurityAopDataPermissionDialectIntegrationTest.txt
           start_epoch="$(date +%s)"
-          mvn -B -ntp -pl :ycr-starter-data-mp test -Dtest='SqlDialectMatrixIntegrationTest,CustomInterceptorSqlDialectIntegrationTest'
+          mvn -B -ntp -pl :ycr-starter-data-mp test -Dtest='SqlDialectMatrixIntegrationTest,CustomInterceptorSqlDialectIntegrationTest,DataPermissionExecutionContractDialectIntegrationTest,SecurityAopDataPermissionDialectIntegrationTest'
           ./scripts/verify-surefire-reports.sh \
             --context "database-${{ matrix.database }}" \
             --min-mtime "${start_epoch}" \
             --expect-dialect "${{ matrix.database }}" \
             "starters/ycr-starter-data-mp/target/surefire-reports/TEST-com.ycr.framework.data.permission.integration.SqlDialectMatrixIntegrationTest.xml:com.ycr.framework.data.permission.integration.SqlDialectMatrixIntegrationTest:3" \
-            "starters/ycr-starter-data-mp/target/surefire-reports/TEST-com.ycr.framework.data.permission.integration.CustomInterceptorSqlDialectIntegrationTest.xml:com.ycr.framework.data.permission.integration.CustomInterceptorSqlDialectIntegrationTest:1"
+            "starters/ycr-starter-data-mp/target/surefire-reports/TEST-com.ycr.framework.data.permission.integration.CustomInterceptorSqlDialectIntegrationTest.xml:com.ycr.framework.data.permission.integration.CustomInterceptorSqlDialectIntegrationTest:1" \
+            "starters/ycr-starter-data-mp/target/surefire-reports/TEST-com.ycr.framework.data.permission.integration.DataPermissionExecutionContractDialectIntegrationTest.xml:com.ycr.framework.data.permission.integration.DataPermissionExecutionContractDialectIntegrationTest:5" \
+            "starters/ycr-starter-data-mp/target/surefire-reports/TEST-com.ycr.framework.data.permission.integration.SecurityAopDataPermissionDialectIntegrationTest.xml:com.ycr.framework.data.permission.integration.SecurityAopDataPermissionDialectIntegrationTest:5"

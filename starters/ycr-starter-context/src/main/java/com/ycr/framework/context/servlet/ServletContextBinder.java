@@ -1,47 +1,42 @@
 package com.ycr.framework.context.servlet;
 
-import com.ycr.framework.context.constant.ContextHeaderConstants;
 import com.ycr.framework.context.constant.ContextMdcConstants;
-import com.ycr.framework.context.enums.UserContextSource;
-import com.ycr.framework.context.holder.AppContextHolder;
 import com.ycr.framework.context.holder.AuthorizedOperationContextHolder;
 import com.ycr.framework.context.holder.TenantContextHolder;
 import com.ycr.framework.context.holder.UserContextHolder;
-import com.ycr.framework.context.model.AppContext;
 import com.ycr.framework.context.model.TenantContext;
 import com.ycr.framework.context.model.UserContext;
-import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.MDC;
 import org.springframework.util.StringUtils;
 
 /**
  * Servlet 请求中的 YCR 上下文绑定器。
  *
+ * <p>严格只消费身份解析器已经验证产出的 {@link UserContext}，绝不直接读取客户端请求头构造用户、租户或权限身份。</p>
+ *
  * @author ycr
  */
 public class ServletContextBinder {
 
     /**
-     * 清理旧上下文后绑定当前用户上下文。
+     * 清理旧上下文后绑定当前已验证用户上下文与对应租户上下文。
      */
-    public void bind(UserContext userContext, HttpServletRequest request) {
+    public void bind(UserContext userContext) {
         clear();
         if (userContext == null) {
             return;
         }
         UserContextHolder.set(userContext);
         restoreMdc(userContext);
-        restoreTenantContext(userContext, request);
-        restoreAppContext(userContext, request);
+        restoreTenantContext(userContext);
     }
 
     /**
-     * 清理当前线程上的全部 YCR 请求上下文。
+     * 清理当前线程上的全部 YCR 请求身份与授权上下文（不清除外部 APM/Micrometer 设置的 traceId）。
      */
     public void clear() {
         UserContextHolder.clear();
         TenantContextHolder.clear();
-        AppContextHolder.clear();
         AuthorizedOperationContextHolder.clear();
         MDC.remove(ContextMdcConstants.USER_ID);
         MDC.remove(ContextMdcConstants.TENANT_ID);
@@ -60,32 +55,17 @@ public class ServletContextBinder {
         }
     }
 
-    private void restoreTenantContext(UserContext userContext, HttpServletRequest request) {
+    private void restoreTenantContext(UserContext userContext) {
         Long tenantId = userContext.getTenantId();
-        String tenantCode = trustedHeader(userContext, request, ContextHeaderConstants.HEADER_TENANT_CODE);
-        if (tenantId == null && !StringUtils.hasText(tenantCode)) {
+        String tenantCode = StringUtils.hasText(userContext.getTenantCode())
+                ? userContext.getTenantCode().trim()
+                : null;
+        if (tenantId == null && tenantCode == null) {
             return;
         }
         TenantContext tenantContext = new TenantContext();
         tenantContext.setTenantId(tenantId);
         tenantContext.setTenantCode(tenantCode);
         TenantContextHolder.set(tenantContext);
-    }
-
-    private void restoreAppContext(UserContext userContext, HttpServletRequest request) {
-        String appId = trustedHeader(userContext, request, ContextHeaderConstants.HEADER_APP_ID);
-        if (!StringUtils.hasText(appId)) {
-            return;
-        }
-        AppContext appContext = new AppContext();
-        appContext.setAppId(appId);
-        AppContextHolder.set(appContext);
-    }
-
-    private String trustedHeader(UserContext userContext, HttpServletRequest request, String headerName) {
-        if (!UserContextSource.GATEWAY_HEADER.name().equals(userContext.getSource())) {
-            return null;
-        }
-        return request.getHeader(headerName);
     }
 }

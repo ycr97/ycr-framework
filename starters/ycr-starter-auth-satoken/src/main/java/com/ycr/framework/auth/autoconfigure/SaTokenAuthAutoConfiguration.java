@@ -7,8 +7,10 @@ import com.ycr.framework.auth.handler.SaTokenExceptionHandler;
 import com.ycr.framework.auth.resolver.SaTokenUserContextResolver;
 import com.ycr.framework.auth.session.SaTokenSessionManager;
 import com.ycr.framework.context.enums.UserContextSource;
+import com.ycr.framework.context.resolver.ContextCredentialSkipPolicy;
 import com.ycr.framework.security.web.SecuritySessionValidator;
 import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -56,9 +58,11 @@ public class SaTokenAuthAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(SaTokenUserContextResolver.class)
-    public SaTokenUserContextResolver saTokenUserContextResolver(SaTokenSessionManager sessionManager,
-                                                                 SaTokenConfig saTokenConfig) {
-        return new SaTokenUserContextResolver(sessionManager, saTokenConfig);
+    public SaTokenUserContextResolver saTokenUserContextResolver(
+            SaTokenSessionManager sessionManager,
+            SaTokenConfig saTokenConfig,
+            ObjectProvider<ContextCredentialSkipPolicy> skipPolicies) {
+        return new SaTokenUserContextResolver(sessionManager, saTokenConfig, skipPolicies.orderedStream().toList());
     }
 
     /**

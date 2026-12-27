@@ -14,6 +14,7 @@ import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.annotation.Bean;
 
 import java.util.Comparator;
+import java.util.List;
 
 /**
  * MyBatis-Plus 自动配置
@@ -42,10 +43,12 @@ public class MybatisPlusAutoConfiguration {
     public MybatisPlusInterceptor mybatisPlusInterceptor(MybatisPlusProperties properties,
                                                           ObjectProvider<InnerInterceptor> innerInterceptors) {
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
-        innerInterceptors.orderedStream()
+        List<InnerInterceptor> ordered = innerInterceptors.orderedStream()
                 .sorted(Comparator.comparingInt(InnerInterceptorMergeBeanPostProcessor::priority))
-                .forEach(interceptor::addInnerInterceptor);
-        if (properties.isPaginationEnabled()) {
+                .toList();
+        ordered.forEach(interceptor::addInnerInterceptor);
+        boolean hasPagination = ordered.stream().anyMatch(PaginationInnerInterceptor.class::isInstance);
+        if (properties.isPaginationEnabled() && !hasPagination) {
             PaginationInnerInterceptor paginationInnerInterceptor = new PaginationInnerInterceptor();
             paginationInnerInterceptor.setMaxLimit(properties.getMaxLimit());
             interceptor.addInnerInterceptor(paginationInnerInterceptor);

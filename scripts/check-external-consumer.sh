@@ -131,7 +131,7 @@ if ! grep -Fq "org.springframework.boot:spring-boot:jar:$boot_version:" "$eviden
   echo "External consumer runtime Spring Boot or Jackson version mismatch." >&2
   exit 1
 fi
-if grep -Eq 'org\.springframework\.boot:[^:]+:jar:3\.|org\.springframework\.security:|spring-boot3-starter|com\.ycr\.framework:|ycr-starter-(crud|business|sdk|ddd(-|:)|validation|cache)' \
+if grep -Eq 'org\.springframework\.boot:[^:]+:jar:3\.|org\.springframework\.security:|spring-boot3-starter|com\.ycr\.framework:|ycr-starter-(crud|business|sdk|ddd(-|:)|validation|cache|rpc|cloud-)' \
     "$evidence_dir/runtime-dependencies.txt"; then
   echo "External consumer runtime dependency boundary failed." >&2
   exit 1

@@ -88,6 +88,7 @@ public class SaTokenSessionManager {
         copy.setUsername(source.getUsername());
         copy.setNickname(source.getNickname());
         copy.setTenantId(source.getTenantId());
+        copy.setTenantCode(source.getTenantCode());
         copy.setDeptId(source.getDeptId());
         copy.setRoles(source.getRoles() == null ? null : new HashSet<>(source.getRoles()));
         copy.setPermissions(source.getPermissions() == null ? null : new HashSet<>(source.getPermissions()));

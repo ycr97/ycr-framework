@@ -34,7 +34,6 @@ public class YcrStartupDiagnostics implements ApplicationListener<ApplicationRea
         OPT_IN_TOGGLES.put("security.route-protection", "ycr.security.route-protection-enabled");
         OPT_IN_TOGGLES.put("auth.satoken", "ycr.auth.satoken.enabled");
         OPT_IN_TOGGLES.put("storage", "ycr.storage.enabled");
-        OPT_IN_TOGGLES.put("rpc.context-pass", "ycr.rpc.context-pass-enabled");
     }
 
     @Override
@@ -49,9 +48,7 @@ public class YcrStartupDiagnostics implements ApplicationListener<ApplicationRea
                 disabledOptIn.add(entry.getKey());
             }
         }
-        String securityMode = env.getProperty("ycr.context.security-mode", "token-verify");
-        log.info("[YCR] securityMode={} | opt-in enabled=[{}] | opt-in disabled=[{}]",
-                securityMode,
+        log.info("[YCR] opt-in enabled=[{}] | opt-in disabled=[{}]",
                 String.join(", ", enabledOptIn),
                 String.join(", ", disabledOptIn));
     }

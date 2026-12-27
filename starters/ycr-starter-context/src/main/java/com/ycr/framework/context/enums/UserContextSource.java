@@ -7,10 +7,7 @@ package com.ycr.framework.context.enums;
  */
 public enum UserContextSource {
 
-    /** 由网关或可信上游透传的签名上下文还原 */
-    GATEWAY_HEADER,
-
-    /** 由 token 解析还原 */
+    /** 由本地令牌或会话解析还原 */
     TOKEN,
 
     /** 由业务代码手工设置 */

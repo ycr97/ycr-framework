@@ -3,8 +3,10 @@ package com.ycr.framework.data.permission.aspect;
 import com.baomidou.mybatisplus.core.plugins.IgnoreStrategy;
 import com.baomidou.mybatisplus.core.plugins.InterceptorIgnoreHelper;
 import com.ycr.framework.context.constant.YcrAspectOrder;
+import com.ycr.framework.context.holder.AuthorizedOperationContextHolder;
 import com.ycr.framework.data.permission.annotation.DataPermission;
 import com.ycr.framework.data.permission.annotation.DataPermissionIgnore;
+import com.ycr.framework.data.permission.scope.DataScopeContext;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
@@ -14,20 +16,21 @@ import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.Order;
 
 import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * 数据权限注解切面
+ * 数据权限注解切面（V1.1.1 §6.3）。
  *
- * <p>在标注了 {@link DataPermission} / {@link DataPermissionIgnore} 的方法或类上生效，
- * 通过 MyBatis-Plus 的 {@link InterceptorIgnoreHelper} 在方法执行期间动态开关数据权限。
- * 切面只负责"是否忽略"的决策，真正的 SQL 改写仍由数据权限 InnerInterceptor 完成。</p>
- *
- * <p>同一次调用的优先级（高 → 低）：</p>
+ * <p>核心语义：</p>
  * <ol>
- *     <li>方法上 {@link DataPermissionIgnore} → 忽略数据权限</li>
- *     <li>方法上 {@link DataPermission} → 强制启用（可覆盖类级忽略）</li>
- *     <li>类上 {@link DataPermissionIgnore} → 忽略数据权限</li>
- *     <li>以上都没有 → 维持默认（数据权限生效）</li>
+ *     <li>进入时完整保存当前线程已有的 {@link IgnoreStrategy}，退出（含异常退出）时恢复进入前真实状态，
+ *         严禁直接清空而破坏外层忽略策略或其他 MyBatis-Plus 插件忽略标志（如 {@code tenantLine}、{@code blockAttack}）；</li>
+ *     <li>方法级 {@link DataPermission} 保留无参重新启用过滤语义，可在外层 {@link DataPermissionIgnore} 内恢复过滤，
+ *         并在退出时还原外层忽略态；</li>
+ *     <li>内层 {@link DataPermissionIgnore} 绝不得解除已激活的外层数据权限限制（外层活动授权操作帧、外层显式
+ *         {@link DataPermission} 或外层显式 {@link DataScopeContext#push} 范围）；</li>
+ *     <li>绝不修改租户插件忽略标志。</li>
  * </ol>
  *
  * @author ycr
@@ -36,9 +39,8 @@ import java.lang.reflect.Method;
 @Order(YcrAspectOrder.DATA_PERMISSION)
 public class DataPermissionAspect {
 
-    /**
-     * 拦截方法或所在类标注了数据权限相关注解的调用
-     */
+    private static final String SNAPSHOT_PROBE_KEY = "__ycr_ignore_strategy_snapshot__";
+
     @Around(
             "@annotation(com.ycr.framework.data.permission.annotation.DataPermission) "
                     + "|| @annotation(com.ycr.framework.data.permission.annotation.DataPermissionIgnore) "
@@ -46,37 +48,125 @@ public class DataPermissionAspect {
                     + "|| @within(com.ycr.framework.data.permission.annotation.DataPermissionIgnore)"
     )
     public Object around(ProceedingJoinPoint joinPoint) throws Throwable {
-        // 仅当本次调用需要忽略数据权限时，才压入忽略策略，避免对默认场景产生副作用
-        if (!shouldIgnore(joinPoint)) {
-            return joinPoint.proceed();
+        Method specificMethod = resolveSpecificMethod(joinPoint);
+        Class<?> targetClass = resolveTargetClass(joinPoint, specificMethod);
+        Decision decision = decide(specificMethod, targetClass);
+        IgnoreStrategy previous = snapshotCurrentStrategy();
+
+        if (decision == Decision.IGNORE) {
+            if (hasActiveOuterRestriction(specificMethod, previous)) {
+                // 外层已存在有效数据权限限制：内层 @DataPermissionIgnore 绝不得解除外层约束
+                return joinPoint.proceed();
+            }
+            IgnoreStrategy next = copyWithDataPermission(previous, Boolean.TRUE);
+            InterceptorIgnoreHelper.handle(next);
+            try {
+                return joinPoint.proceed();
+            } finally {
+                restoreStrategy(previous);
+            }
         }
-        InterceptorIgnoreHelper.handle(IgnoreStrategy.builder().dataPermission(true).build());
-        try {
-            return joinPoint.proceed();
-        } finally {
-            // 无论方法是否抛异常，都必须清理线程级忽略策略，防止污染后续请求
-            InterceptorIgnoreHelper.clearIgnoreStrategy();
+
+        if (decision == Decision.ENFORCE) {
+            boolean modifiedStrategy = previous != null && Boolean.TRUE.equals(previous.getDataPermission());
+            if (modifiedStrategy) {
+                InterceptorIgnoreHelper.handle(copyWithDataPermission(previous, Boolean.FALSE));
+            }
+            DataScopeContext.enterEnforced();
+            try {
+                return joinPoint.proceed();
+            } finally {
+                DataScopeContext.exitEnforced();
+                if (modifiedStrategy) {
+                    restoreStrategy(previous);
+                }
+            }
         }
+
+        return joinPoint.proceed();
     }
 
-    /**
-     * 按优先级判定本次调用是否应忽略数据权限
-     */
-    private boolean shouldIgnore(ProceedingJoinPoint joinPoint) {
+    private boolean hasActiveOuterRestriction(Method specificMethod, IgnoreStrategy previous) {
+        if (DataScopeContext.isEnforcedActive()
+                || DataScopeContext.hasExplicitFrames()
+                || DataScopeContext.hasTaskAuthorities()) {
+            return true;
+        }
+        if (previous != null && Boolean.TRUE.equals(previous.getDataPermission())) {
+            // 外层本身已显式忽略数据权限，且未进入过重新启用的 @DataPermission 帧
+            return false;
+        }
+        return AuthorizedOperationContextHolder.hasOuterOperation(specificMethod);
+    }
+
+    private Decision decide(Method specificMethod, Class<?> targetClass) {
+        if (AnnotatedElementUtils.hasAnnotation(specificMethod, DataPermissionIgnore.class)) {
+            return Decision.IGNORE;
+        }
+        if (AnnotatedElementUtils.hasAnnotation(specificMethod, DataPermission.class)) {
+            return Decision.ENFORCE;
+        }
+        if (AnnotatedElementUtils.hasAnnotation(targetClass, DataPermissionIgnore.class)) {
+            return Decision.IGNORE;
+        }
+        if (AnnotatedElementUtils.hasAnnotation(targetClass, DataPermission.class)) {
+            return Decision.ENFORCE;
+        }
+        return Decision.DEFAULT;
+    }
+
+    private Method resolveSpecificMethod(ProceedingJoinPoint joinPoint) {
         Method method = ((MethodSignature) joinPoint.getSignature()).getMethod();
         Class<?> targetClass = joinPoint.getTarget() != null
                 ? joinPoint.getTarget().getClass()
                 : method.getDeclaringClass();
-        // 取代理背后最具体的方法实现，确保能读到实现类上的注解
-        Method specificMethod = AopUtils.getMostSpecificMethod(method, targetClass);
+        return AopUtils.getMostSpecificMethod(method, targetClass);
+    }
 
-        if (AnnotatedElementUtils.hasAnnotation(specificMethod, DataPermissionIgnore.class)) {
-            return true;
+    private Class<?> resolveTargetClass(ProceedingJoinPoint joinPoint, Method specificMethod) {
+        return joinPoint.getTarget() != null
+                ? joinPoint.getTarget().getClass()
+                : specificMethod.getDeclaringClass();
+    }
+
+    private IgnoreStrategy snapshotCurrentStrategy() {
+        if (!InterceptorIgnoreHelper.hasIgnoreStrategy()) {
+            return null;
         }
-        if (AnnotatedElementUtils.hasAnnotation(specificMethod, DataPermission.class)) {
-            // 方法级显式启用，覆盖类级忽略
-            return false;
+        AtomicReference<IgnoreStrategy> current = new AtomicReference<>();
+        InterceptorIgnoreHelper.willIgnore(SNAPSHOT_PROBE_KEY, strategy -> {
+            current.set(strategy);
+            return Boolean.FALSE;
+        });
+        return current.get();
+    }
+
+    private IgnoreStrategy copyWithDataPermission(IgnoreStrategy source, Boolean dataPermission) {
+        IgnoreStrategy.IgnoreStrategyBuilder builder = IgnoreStrategy.builder();
+        if (source != null) {
+            builder.tenantLine(source.getTenantLine());
+            builder.dynamicTableName(source.getDynamicTableName());
+            builder.blockAttack(source.getBlockAttack());
+            builder.illegalSql(source.getIllegalSql());
+            if (source.getOthers() != null) {
+                builder.others(new HashMap<>(source.getOthers()));
+            }
         }
-        return AnnotatedElementUtils.hasAnnotation(targetClass, DataPermissionIgnore.class);
+        builder.dataPermission(dataPermission);
+        return builder.build();
+    }
+
+    private void restoreStrategy(IgnoreStrategy previous) {
+        if (previous == null) {
+            InterceptorIgnoreHelper.clearIgnoreStrategy();
+        } else {
+            InterceptorIgnoreHelper.handle(previous);
+        }
+    }
+
+    private enum Decision {
+        IGNORE,
+        ENFORCE,
+        DEFAULT
     }
 }

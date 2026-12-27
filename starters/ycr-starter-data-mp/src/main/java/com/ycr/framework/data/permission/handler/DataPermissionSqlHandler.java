@@ -6,18 +6,22 @@ import com.ycr.framework.data.permission.scope.DataScope;
 import com.ycr.framework.data.permission.scope.DataScopeContext;
 import com.ycr.framework.data.permission.scope.DataScopeResolver;
 import net.sf.jsqlparser.expression.Expression;
+import net.sf.jsqlparser.expression.operators.conditional.OrExpression;
+import net.sf.jsqlparser.expression.operators.relational.ParenthesedExpressionList;
 import net.sf.jsqlparser.schema.Table;
 import org.apache.ibatis.mapping.SqlCommandType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 
+import java.util.List;
+
 /**
- * 数据权限 SQL 适配器：桥接框架规则体系与 MyBatis-Plus 数据权限拦截器。
+ * 数据权限 SQL 适配器：桥接按调用帧管理的数据范围体系与 MyBatis-Plus 数据权限拦截器。
  *
- * <p>MP 在解析 SELECT/UPDATE/DELETE 时按表回调本处理器：先取（请求级缓存的）数据范围，
- * 再按语句类型过滤在效规则，交由 {@link DataPermissionHandler} 合并为条件表达式返回。
- * SQL 改写由 MP 内置拦截器完成（ADR-002）。</p>
+ * <p>执行顺序（B3 契约）：先复用 {@link DataPermissionHandler#isGovernedTable(String)} 判定当前表是否受治理，
+ * 非受治理表直接短路返回 {@code null}（不触发 {@link DataScopeResolver}、不受歧义操作或解析器异常影响，
+ * 且不影响租户拦截器对非受治理表的租户隔离）；仅受治理表才继续解析活动调用帧范围与规则条件。</p>
  *
  * @author ycr
  */
@@ -40,13 +44,20 @@ public class DataPermissionSqlHandler implements MultiDataPermissionHandler {
 
     @Override
     public Expression getSqlSegment(Table table, Expression where, String mappedStatementId) {
-        // resolver 抛错 → DataPermissionException，fail-loud 中止查询
-        DataScope scope = DataScopeContext.get(resolver);
+        // B3：非受治理表必须在解析 DataScope 之前短路返回 null，避免误拒公共表或触发额外/递归解析
+        if (table == null || !handler.isGovernedTable(table.getName())) {
+            return null;
+        }
+        List<DataScope> activeScopes = DataScopeContext.resolveActiveScopes(resolver);
         SqlCommandType cmd = commandTypeResolver.resolve(mappedStatementId);
-        Expression expression = handler.buildExpression(table.getName(), scope, cmd, mappedStatementId);
+        String alias = table.getAlias() == null ? null : table.getAlias().getName();
+        Expression expression = handler.buildExpression(table.getName(), alias, activeScopes, cmd, mappedStatementId);
+        if (expression instanceof OrExpression) {
+            expression = new ParenthesedExpressionList<>(expression);
+        }
         if (expression != null && logApplied && log.isDebugEnabled()) {
-            log.debug("[data-permission] table={} cmd={} msId={} condition={} traceId={}",
-                    table.getName(), cmd, mappedStatementId, expression, MDC.get("traceId"));
+            log.debug("[data-permission] table={} alias={} cmd={} msId={} condition={} traceId={}",
+                    table.getName(), alias, cmd, mappedStatementId, expression, MDC.get("traceId"));
         }
         return expression;
     }

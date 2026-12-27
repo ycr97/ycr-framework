@@ -1,6 +1,5 @@
 package com.ycr.framework.context.resolver;
 
-import com.ycr.framework.context.enums.SecurityMode;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -15,8 +14,6 @@ import lombok.Data;
 public class UserContextResolveRequest {
 
     private HttpServletRequest request;
-
-    private SecurityMode securityMode;
 
     private String traceId;
 }

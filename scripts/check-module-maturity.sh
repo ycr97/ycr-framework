@@ -27,6 +27,6 @@ while IFS= read -r pom; do
       ;;
   esac
 done < <(find . -name pom.xml -type f -not -path '*/target/*' -exec grep -El \
-  '<artifactId>ycr-starter-(crud|sdk|business|ddd[^<]*|captcha|validation|cache|mq-rocketmq|auth-oauth2)</artifactId>' {} + | sed 's#^\./##')
+  '<artifactId>ycr-starter-(crud|sdk|business|ddd[^<]*|captcha|validation|cache|mq-rocketmq|auth-oauth2|rpc|cloud-[^<]*)</artifactId>' {} + | sed 's#^\./##')
 
 echo "模块成熟度与依赖边界契约通过。"

@@ -61,7 +61,6 @@
         <module>starters/ycr-starter-redis</module>
         <module>starters/ycr-starter-auth-satoken</module>
         <module>starters/ycr-starter-log</module>
-        <module>starters/ycr-starter-rpc</module>
         <module>starters/ycr-starter-storage</module>
         <module>starters/ycr-starter-api-doc</module>
     </modules>

@@ -1,19 +1,15 @@
 package com.ycr.framework.security.aspect;
 
-import com.ycr.framework.context.autoconfigure.ContextProperties;
-import com.ycr.framework.context.constant.ContextHeaderConstants;
-import com.ycr.framework.context.enums.SecurityMode;
+import com.ycr.framework.context.enums.UserContextSource;
 import com.ycr.framework.context.filter.ContextFilter;
-import com.ycr.framework.context.holder.AppContextHolder;
 import com.ycr.framework.context.holder.AuthorizedOperationContextHolder;
 import com.ycr.framework.context.holder.TenantContextHolder;
 import com.ycr.framework.context.holder.UserContextHolder;
 import com.ycr.framework.context.model.AuthorizedOperationContext;
-import com.ycr.framework.context.resolver.SignedHeaderUserContextResolver;
+import com.ycr.framework.context.model.UserContext;
+import com.ycr.framework.context.resolver.UserContextResolveRequest;
 import com.ycr.framework.context.resolver.UserContextResolver;
 import com.ycr.framework.context.resolver.UserContextResolverChain;
-import com.ycr.framework.context.sign.ContextHeaderSigner;
-import com.ycr.framework.context.sign.ContextHeaderSnapshot;
 import com.ycr.framework.security.annotation.RequirePermission;
 import com.ycr.framework.security.autoconfigure.SecurityAutoConfiguration;
 import com.ycr.framework.trace.filter.TraceFilter;
@@ -31,6 +27,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.AopTestUtils;
 
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -43,8 +40,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class SyncRequestAuthContextIntegrationTest {
 
-    private static final String SECRET = "integration-secret";
-
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(AopAutoConfiguration.class, SecurityAutoConfiguration.class))
             .withPropertyValues("ycr.security.enabled=true")
@@ -54,21 +49,22 @@ class SyncRequestAuthContextIntegrationTest {
     void tearDown() {
         UserContextHolder.clear();
         TenantContextHolder.clear();
-        AppContextHolder.clear();
         AuthorizedOperationContextHolder.clear();
         TraceUtils.removeTraceId();
+        TraceUtils.removeRequestId();
     }
 
     @Test
-    @DisplayName("请求链路应还原上下文、执行鉴权建立操作依据并在请求结束后彻底清除")
+    @DisplayName("请求链路应还原本地身份上下文、执行鉴权建立操作依据并在请求结束后彻底清除")
     void shouldRestoreContextAuthorizeAndCleanAllHolders() throws Exception {
         runner.run(context -> {
-            ContextProperties properties = contextProperties();
             TraceFilter traceFilter = new TraceFilter(
-                    ContextHeaderConstants.HEADER_TRACE_ID,
+                    TraceUtils.HEADER_TRACE_ID,
                     TraceUtils.HEADER_REQUEST_ID);
-            ContextFilter contextFilter = new ContextFilter(properties, resolverChain(properties));
-            MockHttpServletRequest request = signedRequest();
+            ContextFilter contextFilter = new ContextFilter(resolverChain());
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/orders");
+            request.addHeader(TraceUtils.HEADER_TRACE_ID, "trace-integration");
+            request.addHeader("Authorization", "Bearer local-valid-token");
             MockHttpServletResponse response = new MockHttpServletResponse();
             TestService service = context.getBean(TestService.class);
             TestService rawTarget = AopTestUtils.getTargetObject(service);
@@ -77,7 +73,7 @@ class SyncRequestAuthContextIntegrationTest {
                     contextFilter.doFilter(traceReq, traceResp, (contextReq, contextResp) -> {
                         assertEquals(1001L, UserContextHolder.getUserId());
                         assertEquals(10L, TenantContextHolder.get().getTenantId());
-                        assertEquals("app-1", AppContextHolder.get().getAppId());
+                        assertEquals("tenant-a", TenantContextHolder.get().getTenantCode());
                         assertEquals("created", service.create());
                         assertNotNull(rawTarget.observedOperation.get());
                         assertTrue(rawTarget.observedOperation.get().isUnique());
@@ -87,62 +83,35 @@ class SyncRequestAuthContextIntegrationTest {
 
             assertNull(UserContextHolder.get());
             assertNull(TenantContextHolder.get());
-            assertNull(AppContextHolder.get());
             assertNull(AuthorizedOperationContextHolder.current());
             assertNull(TraceUtils.getTraceId());
         });
     }
 
-    private ContextProperties contextProperties() {
-        ContextProperties properties = new ContextProperties();
-        properties.setSecurityMode(SecurityMode.GATEWAY_TRUST);
-        properties.getHeaderSign().setSecret(SECRET);
-        properties.getHeaderSign().setAudience("current-service");
-        return properties;
-    }
+    private UserContextResolverChain resolverChain() {
+        UserContextResolver localTokenResolver = new UserContextResolver() {
+            @Override
+            public boolean supports(UserContextResolveRequest request) {
+                return true;
+            }
 
-    private UserContextResolverChain resolverChain(ContextProperties properties) {
-        List<UserContextResolver> resolvers = List.of(
-                new SignedHeaderUserContextResolver(properties, new ContextHeaderSigner(), (nonce, ttl) -> false));
-        return new UserContextResolverChain(resolvers);
-    }
-
-    private MockHttpServletRequest signedRequest() {
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.setMethod("GET");
-        request.setRequestURI("/api/orders");
-        request.addHeader(ContextHeaderConstants.HEADER_TRACE_ID, "trace-integration");
-        request.addHeader(ContextHeaderConstants.HEADER_USER_ID, "1001");
-        request.addHeader(ContextHeaderConstants.HEADER_USERNAME, "alice");
-        request.addHeader(ContextHeaderConstants.HEADER_ROLES, "admin");
-        request.addHeader(ContextHeaderConstants.HEADER_PERMISSIONS, "order:create");
-        request.addHeader(ContextHeaderConstants.HEADER_TENANT_ID, "10");
-        request.addHeader(ContextHeaderConstants.HEADER_TENANT_CODE, "tenant-a");
-        request.addHeader(ContextHeaderConstants.HEADER_APP_ID, "app-1");
-
-        String timestamp = String.valueOf(System.currentTimeMillis());
-        String nonce = "integration-nonce";
-        request.addHeader(ContextHeaderConstants.HEADER_CONTEXT_TIMESTAMP, timestamp);
-        request.addHeader(ContextHeaderConstants.HEADER_CONTEXT_NONCE, nonce);
-        request.addHeader(ContextHeaderConstants.HEADER_CONTEXT_AUDIENCE, "current-service");
-
-        ContextHeaderSnapshot snapshot = new ContextHeaderSnapshot();
-        snapshot.setMethod("GET");
-        snapshot.setPath("/api/orders");
-        snapshot.setAudience("current-service");
-        snapshot.setTimestamp(timestamp);
-        snapshot.setNonce(nonce);
-        snapshot.setUserId("1001");
-        snapshot.setUsername("alice");
-        snapshot.setTenantId("10");
-        snapshot.setTenantCode("tenant-a");
-        snapshot.setRoles("admin");
-        snapshot.setPermissions("order:create");
-        snapshot.setAppId("app-1");
-        snapshot.setTraceId("trace-integration");
-        request.addHeader(ContextHeaderConstants.HEADER_CONTEXT_SIGNATURE,
-                new ContextHeaderSigner().sign(snapshot, SECRET));
-        return request;
+            @Override
+            public UserContext resolve(UserContextResolveRequest request) {
+                if (!"Bearer local-valid-token".equals(request.getRequest().getHeader("Authorization"))) {
+                    return null;
+                }
+                UserContext user = new UserContext();
+                user.setUserId(1001L);
+                user.setUsername("alice");
+                user.setTenantId(10L);
+                user.setTenantCode("tenant-a");
+                user.setRoles(Set.of("admin"));
+                user.setPermissions(Set.of("order:create"));
+                user.setSource(UserContextSource.TOKEN.name());
+                return user;
+            }
+        };
+        return new UserContextResolverChain(List.of(localTokenResolver));
     }
 
     @Configuration

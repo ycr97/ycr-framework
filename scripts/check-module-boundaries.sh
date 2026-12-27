@@ -100,9 +100,23 @@ if [[ -n "${duplicate_security_sources}" ]]; then
   fail "发现 ycr-starter-security 之外的重复 security 主源码: ${duplicate_security_sources}"
 fi
 
-# 校验 ycr-framework-bom 仅包含自有构件，不嵌套导入 ycr-platform-bom
+# 校验不存在已迁出或禁止引用的 RPC / Cloud 模块依赖
+for pom in "${selected_poms[@]}"; do
+  while IFS= read -r dep; do
+    case "${dep}" in
+      ycr-starter-rpc|ycr-cloud*|ycr-starter-cloud-*)
+        fail "${pom} 禁止引用已迁出模块或 Cloud 依赖: ${dep}"
+        ;;
+    esac
+  done < <(runtime_dependencies "${pom}")
+done
+
+# 校验 ycr-framework-bom 仅包含自有构件，不嵌套导入 ycr-platform-bom，且不含 RPC/Cloud
 if grep -q 'ycr-platform-bom' build/ycr-framework-bom/pom.xml; then
   fail "ycr-framework-bom 不得嵌套导入 ycr-platform-bom"
+fi
+if grep -Eq 'ycr-starter-rpc|ycr-cloud|ycr-starter-cloud-' build/ycr-framework-bom/pom.xml; then
+  fail "ycr-framework-bom 不得包含已迁出的 RPC 或 Cloud 坐标"
 fi
 
 expected_bom="$(
@@ -118,4 +132,5 @@ actual_bom="$(sed -n '/<dependencyManagement>/,/<\/dependencyManagement>/p' buil
 [[ "$expected_bom" == "$actual_bom" ]] || fail "ycr-framework-bom 清单与 reactor 制品不一致"
 
 business_module_count="$(printf '%s\n' "${expected_bom}" | wc -l | tr -d ' ')"
+[[ "${business_module_count}" -eq 12 ]] || fail "P3 收口后业务模块数应为 12，实际为 ${business_module_count}"
 echo "${business_module_count} 个业务模块架构边界、ycr-core 纯净性、ycr-starter-security 独立边界、解耦 BOM 与 parent relativePath 全部通过。"

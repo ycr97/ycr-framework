@@ -1,6 +1,5 @@
 package com.ycr.framework.context.resolver;
 
-import com.ycr.framework.context.enums.SecurityMode;
 import com.ycr.framework.context.enums.UserContextSource;
 import com.ycr.framework.context.exception.ContextAuthException;
 import com.ycr.framework.context.model.UserContext;
@@ -9,71 +8,40 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * UserContextResolverChain 测试。
+ * UserContextResolverChain 默认单来源策略测试。
  *
  * @author ycr
  */
 class UserContextResolverChainTest {
 
     @Test
-    @DisplayName("mixed模式签名上下文优先于token")
-    void shouldMatchExpectedBehavior001() {
-        UserContextResolverChain chain = new UserContextResolverChain(List.of(
-                resolver(UserContextSource.GATEWAY_HEADER, 1L),
-                resolver(UserContextSource.TOKEN, 1L)));
+    @DisplayName("应按Order顺序调用支持的解析器并返回首个已验证身份")
+    void shouldResolveByOrderAndSkipUnsupportedResolvers() {
+        AtomicInteger secondInvocations = new AtomicInteger();
+        UserContextResolver unsupported = new UserContextResolver() {
+            @Override
+            public boolean supports(UserContextResolveRequest request) {
+                return false;
+            }
 
-        UserContext userContext = chain.resolve(new UserContextResolveRequest(
-                new MockHttpServletRequest(), SecurityMode.MIXED, "trace"));
+            @Override
+            public UserContext resolve(UserContextResolveRequest request) {
+                throw new AssertionError("unsupported resolver must not be invoked");
+            }
 
-        assertEquals(UserContextSource.GATEWAY_HEADER.name(), userContext.getSource());
-    }
-
-    @Test
-    @DisplayName("mixed模式身份冲突时拒绝")
-    void shouldMatchExpectedBehavior002() {
-        UserContextResolverChain chain = new UserContextResolverChain(List.of(
-                resolver(UserContextSource.GATEWAY_HEADER, 1L),
-                resolver(UserContextSource.TOKEN, 2L)));
-
-        assertThrows(ContextAuthException.class, () -> chain.resolve(new UserContextResolveRequest(
-                new MockHttpServletRequest(), SecurityMode.MIXED, "trace")));
-    }
-
-    @Test
-    @DisplayName("mixed模式无可比对身份时应failClosed")
-    void shouldMatchExpectedBehavior003() {
-        UserContext signed = context(UserContextSource.GATEWAY_HEADER, null, "alice", 1L);
-        UserContext token = context(UserContextSource.TOKEN, 1L, null, 1L);
-        UserContextResolverChain chain = new UserContextResolverChain(List.of(
-                resolver(signed), resolver(token)));
-
-        assertThrows(ContextAuthException.class, () -> chain.resolve(new UserContextResolveRequest(
-                new MockHttpServletRequest(), SecurityMode.MIXED, "trace")));
-    }
-
-    @Test
-    @DisplayName("mixed模式同一用户跨租户时应拒绝")
-    void shouldMatchExpectedBehavior004() {
-        UserContext signed = context(UserContextSource.GATEWAY_HEADER, 1L, "alice", 1L);
-        UserContext token = context(UserContextSource.TOKEN, 1L, "alice", 2L);
-        UserContextResolverChain chain = new UserContextResolverChain(List.of(
-                resolver(signed), resolver(token)));
-
-        assertThrows(ContextAuthException.class, () -> chain.resolve(new UserContextResolveRequest(
-                new MockHttpServletRequest(), SecurityMode.MIXED, "trace")));
-    }
-
-    private UserContextResolver resolver(UserContextSource source, Long userId) {
-        return resolver(context(source, userId, null, null));
-    }
-
-    private UserContextResolver resolver(UserContext userContext) {
-        return new UserContextResolver() {
+            @Override
+            public int getOrder() {
+                return 1;
+            }
+        };
+        UserContextResolver first = new UserContextResolver() {
             @Override
             public boolean supports(UserContextResolveRequest request) {
                 return true;
@@ -81,17 +49,90 @@ class UserContextResolverChainTest {
 
             @Override
             public UserContext resolve(UserContextResolveRequest request) {
-                return userContext;
+                UserContext user = new UserContext();
+                user.setUserId(1001L);
+                user.setSource(UserContextSource.TOKEN.name());
+                return user;
+            }
+
+            @Override
+            public int getOrder() {
+                return 10;
             }
         };
+        UserContextResolver second = new UserContextResolver() {
+            @Override
+            public boolean supports(UserContextResolveRequest request) {
+                return true;
+            }
+
+            @Override
+            public UserContext resolve(UserContextResolveRequest request) {
+                secondInvocations.incrementAndGet();
+                return null;
+            }
+
+            @Override
+            public int getOrder() {
+                return 20;
+            }
+        };
+
+        UserContextResolverChain chain = new UserContextResolverChain(List.of(second, first, unsupported));
+        UserContext resolved = chain.resolve(new UserContextResolveRequest(new MockHttpServletRequest(), "trace"));
+
+        assertEquals(1001L, resolved.getUserId());
+        assertEquals(0, secondInvocations.get());
     }
 
-    private UserContext context(UserContextSource source, Long userId, String username, Long tenantId) {
-        UserContext userContext = new UserContext();
-        userContext.setUserId(userId);
-        userContext.setUsername(username);
-        userContext.setTenantId(tenantId);
-        userContext.setSource(source.name());
-        return userContext;
+    @Test
+    @DisplayName("解析器显式抛出认证异常时必须立即中止并向上抛出")
+    void shouldPropagateAuthExceptionWithoutFallback() {
+        AtomicInteger fallbackInvocations = new AtomicInteger();
+        UserContextResolver failing = new UserContextResolver() {
+            @Override
+            public boolean supports(UserContextResolveRequest request) {
+                return true;
+            }
+
+            @Override
+            public UserContext resolve(UserContextResolveRequest request) {
+                throw new ContextAuthException("invalid token");
+            }
+
+            @Override
+            public int getOrder() {
+                return 1;
+            }
+        };
+        UserContextResolver fallback = new UserContextResolver() {
+            @Override
+            public boolean supports(UserContextResolveRequest request) {
+                return true;
+            }
+
+            @Override
+            public UserContext resolve(UserContextResolveRequest request) {
+                fallbackInvocations.incrementAndGet();
+                return new UserContext();
+            }
+
+            @Override
+            public int getOrder() {
+                return 2;
+            }
+        };
+
+        UserContextResolverChain chain = new UserContextResolverChain(List.of(failing, fallback));
+        assertThrows(ContextAuthException.class,
+                () -> chain.resolve(new UserContextResolveRequest(new MockHttpServletRequest(), "trace")));
+        assertEquals(0, fallbackInvocations.get());
+    }
+
+    @Test
+    @DisplayName("无任何解析器返回身份时应返回null")
+    void shouldReturnNullWhenNoResolverProvidesIdentity() {
+        UserContextResolverChain chain = new UserContextResolverChain(List.of());
+        assertNull(chain.resolve(new UserContextResolveRequest(new MockHttpServletRequest(), "trace")));
     }
 }

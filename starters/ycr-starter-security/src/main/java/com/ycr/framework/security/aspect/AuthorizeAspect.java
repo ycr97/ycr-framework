@@ -115,18 +115,21 @@ public class AuthorizeAspect extends StaticMethodMatcherPointcutAdvisor {
             requireAuthenticated();
         }
 
+        Set<String> grantedPermissions = Set.of();
         if (!roles.isEmpty() || !anyRoles.isEmpty() || !permissions.isEmpty() || !anyPermissions.isEmpty()) {
             PermissionChecker checker = permissionCheckerSupplier.get();
             checkRoles(checker, roles, anyRoles);
-            checkPermissions(checker, permissions, anyPermissions);
+            grantedPermissions = checkPermissions(checker, permissions, anyPermissions);
         }
 
-        AuthorizedOperationContext operationContext = resolveOperationContext(permissions, anyPermissions);
+        AuthorizedOperationContext operationContext = resolveOperationContext(
+                permissions, anyPermissions, grantedPermissions);
         if (operationContext == null) {
             return invocation.proceed();
         }
 
-        AuthorizedOperationContextHolder.push(operationContext);
+        Method specificMethod = AopUtils.getMostSpecificMethod(rawMethod, targetClass);
+        AuthorizedOperationContextHolder.push(operationContext, specificMethod);
         try {
             return invocation.proceed();
         } finally {
@@ -231,16 +234,20 @@ public class AuthorizeAspect extends StaticMethodMatcherPointcutAdvisor {
         }
     }
 
-    private void checkPermissions(PermissionChecker permissionChecker,
-                                  List<RequirePermission> permissions,
-                                  List<RequireAnyPermission> anyPermissions) {
+    private Set<String> checkPermissions(PermissionChecker permissionChecker,
+                                         List<RequirePermission> permissions,
+                                         List<RequireAnyPermission> anyPermissions) {
         Set<String> requiredPermissions = new LinkedHashSet<>();
         for (RequirePermission permission : permissions) {
             requiredPermissions.add(permission.value());
         }
+        Set<String> granted = new LinkedHashSet<>();
         for (String permission : requiredPermissions) {
             if (!permissionChecker.hasPermission(permission)) {
                 throw new ForbiddenException("缺少权限：" + permission);
+            }
+            if (permission != null && !permission.isBlank()) {
+                granted.add(permission.trim());
             }
         }
         for (RequireAnyPermission anyPermission : anyPermissions) {
@@ -248,29 +255,37 @@ public class AuthorizeAspect extends StaticMethodMatcherPointcutAdvisor {
             if (!permissionChecker.hasAnyPermission(candidates)) {
                 throw new ForbiddenException("缺少任一权限：" + String.join(",", anyPermission.value()));
             }
+            // 记录本次 @RequireAnyPermission 中主体真实已拥有的候选权限，绝不把未授权候选权限放入已授权集合
+            for (String candidate : candidates) {
+                if (candidate != null && !candidate.isBlank() && permissionChecker.hasPermission(candidate.trim())) {
+                    granted.add(candidate.trim());
+                }
+            }
         }
+        return granted.isEmpty() ? Set.of() : Set.copyOf(granted);
     }
 
     private AuthorizedOperationContext resolveOperationContext(List<RequirePermission> permissions,
-                                                               List<RequireAnyPermission> anyPermissions) {
+                                                               List<RequireAnyPermission> anyPermissions,
+                                                               Set<String> grantedPermissions) {
         if (permissions.isEmpty() && anyPermissions.isEmpty()) {
             return null;
         }
         if (!anyPermissions.isEmpty()) {
-            return AuthorizedOperationContext.ofAmbiguous();
+            return AuthorizedOperationContext.ofAmbiguous(grantedPermissions);
         }
         Set<String> distinctCodes = new LinkedHashSet<>();
         for (RequirePermission permission : permissions) {
             String value = permission.value();
             if (value == null || value.isBlank()) {
-                return AuthorizedOperationContext.ofAmbiguous();
+                return AuthorizedOperationContext.ofAmbiguous(grantedPermissions);
             }
             distinctCodes.add(value.trim());
         }
         if (distinctCodes.size() == 1) {
             return AuthorizedOperationContext.unique(distinctCodes.iterator().next());
         }
-        return AuthorizedOperationContext.ofAmbiguous();
+        return AuthorizedOperationContext.ofAmbiguous(grantedPermissions);
     }
 
     private <A extends Annotation> boolean hasAny(List<AnnotatedElement> elements, Class<A> annotationType) {

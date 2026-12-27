@@ -276,13 +276,15 @@ class ProductionAopChainIntegrationTest {
             OrderFacadeController rawController = AopTestUtils.getTargetObject(controller);
             assertThat(AopUtils.isAopProxy(controller)).isTrue();
 
-            // 1. 正常嵌套：Controller(order:submit) -> Helper(@RequireLogin 保留 order:submit) -> Service(order:export) -> 恢复 order:submit
+            // 1. 正常嵌套：Controller(order:submit) -> Helper(@RequireLogin 保留 order:submit) -> Service(order:export + @DataPermissionIgnore) -> 恢复 order:submit
+            //    P3.3 契约：外层存在活动授权操作 order:submit 时，内层 @DataPermissionIgnore 绝不得解除外层数据权限限制（dpIgnore 保持 false）
             setUser(Set.of("order:submit", "order:export"));
             List<String> trace = controller.submitWithHelperAndExport("req-nested-ok");
             assertThat(trace).containsExactly(
                     "controller-before=order:submit|depth=1",
                     "helper=order:submit|depth=1",
                     "controller-after=order:submit|depth=1");
+            assertThat(recorder.events).contains("TARGET:export:op=order:export:dpIgnore=false:txActive=true");
             assertThat(recorder.logRecords).extracting(LogRecord::getMethodName)
                     .containsExactly("exportBypassingDataPermission", "submitWithHelperAndExport");
             assertThat(recorder.logRecords).allMatch(r -> r.getStatus() == 200);
