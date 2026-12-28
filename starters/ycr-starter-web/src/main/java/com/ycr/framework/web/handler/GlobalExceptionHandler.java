@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -26,6 +27,10 @@ import java.util.stream.Collectors;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final String DEFAULT_SYSTEM_ERROR_CODE = "500";
+    private static final String DEFAULT_SYSTEM_ERROR_MESSAGE = "系统繁忙，请稍后再试";
+    private static final Pattern SAFE_ERROR_CODE_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]{1,64}$");
 
     @ExceptionHandler(BizException.class)
     public ResponseEntity<R<Void>> handleBizException(BizException e) {
@@ -45,17 +50,19 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(SysException.class)
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public R<Void> handleSysException(SysException e) {
+        String safeCode = resolveSafeSystemCode(e.getCode());
         log.error("event=system_exception traceId={} requestId={} userId={} tenantId={} "
                         + "code={} httpStatus={} message={}",
                 MDC.get("traceId"),
                 MDC.get("requestId"),
                 MDC.get("userId"),
                 MDC.get("tenantId"),
-                e.getCode(),
+                safeCode,
                 HttpStatus.INTERNAL_SERVER_ERROR.value(),
                 e.getMessage(),
                 e);
-        return R.fail(500, e.getMessage());
+        // 禁止向调用方回显内部异常信息，仅返回安全错误码与通用提示
+        return R.fail(safeCode, DEFAULT_SYSTEM_ERROR_MESSAGE);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -106,7 +113,17 @@ public class GlobalExceptionHandler {
                 HttpStatus.INTERNAL_SERVER_ERROR.value(),
                 e.getMessage(),
                 e);
-        return R.fail(500, "系统繁忙，请稍后再试");
+        return R.fail(DEFAULT_SYSTEM_ERROR_CODE, DEFAULT_SYSTEM_ERROR_MESSAGE);
+    }
+
+    private String resolveSafeSystemCode(String code) {
+        if (code == null) {
+            return DEFAULT_SYSTEM_ERROR_CODE;
+        }
+        String trimmed = code.trim();
+        // R 按 code 判定成功，系统异常不能携带成功码。
+        return !"200".equals(trimmed) && SAFE_ERROR_CODE_PATTERN.matcher(trimmed).matches()
+                ? trimmed : DEFAULT_SYSTEM_ERROR_CODE;
     }
 
     private void logValidationException(String message) {

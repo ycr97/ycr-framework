@@ -13,7 +13,7 @@
 
     <artifactId>ycr-starter-data-mp</artifactId>
     <name>YCR Starter Data MyBatis-Plus</name>
-    <description>ORM 治理套件 - MyBatis-Plus 增强、多租户、结构化行级数据权限（fail-closed）与分布式雪花 ID</description>
+    <description>ORM 治理套件 - MyBatis-Plus 增强、多租户与结构化行级数据权限（fail-closed）</description>
 
     <dependencies>
         <dependency>

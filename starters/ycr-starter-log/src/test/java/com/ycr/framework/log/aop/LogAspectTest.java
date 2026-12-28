@@ -11,6 +11,7 @@ import com.ycr.framework.log.handler.LogHandler;
 import com.ycr.framework.log.model.LogRecord;
 import com.ycr.framework.log.util.LogJsonSupport;
 import com.ycr.framework.trace.util.TraceUtils;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -18,9 +19,13 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -36,6 +41,10 @@ class LogAspectTest {
     void tearDown() {
         RequestContextHolder.resetRequestAttributes();
         TraceUtils.removeTraceId();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+        TransactionSynchronizationManager.setActualTransactionActive(false);
     }
 
     private final LogJsonSupport jsonSupport =
@@ -52,6 +61,24 @@ class LogAspectTest {
         AspectJProxyFactory factory = new AspectJProxyFactory(target);
         factory.addAspect(new LogAspect(handler, properties, null, jsonSupport, region));
         return factory.getProxy();
+    }
+
+    private DemoService weaveWithMeter(LogHandler handler, LogProperties properties, SimpleMeterRegistry meterRegistry) {
+        DemoService target = new DemoService();
+        AspectJProxyFactory factory = new AspectJProxyFactory(target);
+        factory.addAspect(new LogAspect(handler, properties, null, jsonSupport, noopRegion, meterRegistry));
+        return factory.getProxy();
+    }
+
+    /** 模拟 Spring 事务完成后回调所有已登记的同步器并清理线程状态 */
+    private void completeCurrentTransaction(int status) {
+        List<TransactionSynchronization> synchronizations =
+                List.copyOf(TransactionSynchronizationManager.getSynchronizations());
+        TransactionSynchronizationManager.clearSynchronization();
+        TransactionSynchronizationManager.setActualTransactionActive(false);
+        for (TransactionSynchronization synchronization : synchronizations) {
+            synchronization.afterCompletion(status);
+        }
     }
 
     /** 用真实切面织入类级 @Log 目标对象 */
@@ -123,7 +150,7 @@ class LogAspectTest {
         ArgumentCaptor<LogRecord> captor = ArgumentCaptor.forClass(LogRecord.class);
         verify(handler).handle(captor.capture());
         assertEquals(500, captor.getValue().getStatus());
-        assertEquals("炸了", captor.getValue().getErrorMsg());
+        assertEquals("IllegalStateException", captor.getValue().getErrorMsg());
     }
 
     @Test
@@ -203,6 +230,8 @@ class LogAspectTest {
 
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Authorization", "Bearer token-xyz");
+        request.addHeader("Idempotency-Key", "private-key");
+        request.addHeader("X-API-Key", "private-api-token");
         request.addHeader("X-Trace", "t1");
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
 
@@ -214,6 +243,8 @@ class LogAspectTest {
         assertTrue(headers.contains("X-Trace=t1"), headers);
         assertTrue(headers.contains("Authorization=******"), headers);
         assertFalse(headers.contains("token-xyz"));
+        assertFalse(headers.contains("private-key"));
+        assertFalse(headers.contains("private-api-token"));
     }
 
     @Test
@@ -295,6 +326,124 @@ class LogAspectTest {
 
         assertEquals("ok", proxy.run());
         verify(handler, never()).handle(any());
+    }
+
+    @Test
+    @DisplayName("客户端IP应仅取remoteAddr且不盲信转发头")
+    void shouldUseRemoteAddrOnlyAndIgnoreForwardedHeaders() {
+        LogHandler handler = mock(LogHandler.class);
+        IpRegionResolver regionResolver = mock(IpRegionResolver.class);
+        when(regionResolver.resolve("10.20.30.40")).thenReturn("内网");
+        DemoService proxy = weave(handler, new LogProperties(), regionResolver);
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("10.20.30.40");
+        request.addHeader("X-Forwarded-For", "1.1.1.1, 2.2.2.2");
+        request.addHeader("X-Real-IP", "3.3.3.3");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+        proxy.save(new DemoService.UserReq("张三", "p"));
+
+        ArgumentCaptor<LogRecord> captor = ArgumentCaptor.forClass(LogRecord.class);
+        verify(handler).handle(captor.capture());
+        LogRecord record = captor.getValue();
+        assertEquals("10.20.30.40", record.getClientIp());
+        assertEquals("内网", record.getIpRegion());
+        verify(regionResolver).resolve("10.20.30.40");
+        verify(regionResolver, never()).resolve("1.1.1.1");
+        verify(regionResolver, never()).resolve("3.3.3.3");
+    }
+
+    @Test
+    @DisplayName("外层活动事务提交前不提前记成功，提交后按200落盘")
+    void shouldDeferLogUntilOuterTransactionCommitted() {
+        LogHandler handler = mock(LogHandler.class);
+        DemoService proxy = weave(handler, new LogProperties());
+
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.initSynchronization();
+
+        assertEquals("ok:张三", proxy.create("张三"));
+        // 方法虽已返回，但外层事务尚未提交，审计日志不得提前落盘
+        verify(handler, never()).handle(any());
+
+        completeCurrentTransaction(TransactionSynchronization.STATUS_COMMITTED);
+
+        ArgumentCaptor<LogRecord> captor = ArgumentCaptor.forClass(LogRecord.class);
+        verify(handler).handle(captor.capture());
+        LogRecord record = captor.getValue();
+        assertEquals(200, record.getStatus());
+        assertNull(record.getErrorMsg());
+        assertTrue(record.getElapsedTime() >= 0);
+    }
+
+    @Test
+    @DisplayName("外层活动事务回滚时虽方法已返回但应按500落盘并计错误指标")
+    void shouldLogFailureWhenOuterTransactionRolledBack() {
+        LogHandler handler = mock(LogHandler.class);
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        DemoService proxy = weaveWithMeter(handler, new LogProperties(), meterRegistry);
+
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.initSynchronization();
+
+        assertEquals("ok:张三", proxy.create("张三"));
+        verify(handler, never()).handle(any());
+
+        completeCurrentTransaction(TransactionSynchronization.STATUS_ROLLED_BACK);
+
+        ArgumentCaptor<LogRecord> captor = ArgumentCaptor.forClass(LogRecord.class);
+        verify(handler).handle(captor.capture());
+        LogRecord record = captor.getValue();
+        assertEquals(500, record.getStatus());
+        assertNotNull(record.getErrorMsg());
+        assertTrue(record.getErrorMsg().contains("回滚"), record.getErrorMsg());
+        assertEquals(1.0, meterRegistry.counter("ycr.log.error.total", "module", "用户管理").count());
+    }
+
+    @Test
+    @DisplayName("外层活动事务完成状态为UNKNOWN时不能判为成功")
+    void shouldNotMarkSuccessWhenOuterTransactionStatusUnknown() {
+        LogHandler handler = mock(LogHandler.class);
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        DemoService proxy = weaveWithMeter(handler, new LogProperties(), meterRegistry);
+
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.initSynchronization();
+
+        assertEquals("ok:张三", proxy.create("张三"));
+        verify(handler, never()).handle(any());
+
+        completeCurrentTransaction(TransactionSynchronization.STATUS_UNKNOWN);
+
+        ArgumentCaptor<LogRecord> captor = ArgumentCaptor.forClass(LogRecord.class);
+        verify(handler).handle(captor.capture());
+        LogRecord record = captor.getValue();
+        assertEquals(500, record.getStatus());
+        assertNotNull(record.getErrorMsg());
+        assertTrue(record.getErrorMsg().contains("未知"), record.getErrorMsg());
+        assertEquals(1.0, meterRegistry.counter("ycr.log.error.total", "module", "用户管理").count());
+    }
+
+    @Test
+    @DisplayName("外层活动事务无法登记同步回调时不能判为成功且不影响业务返回")
+    void shouldNotMarkSuccessWhenCannotRegisterTransactionSynchronization() {
+        LogHandler handler = mock(LogHandler.class);
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        DemoService proxy = weaveWithMeter(handler, new LogProperties(), meterRegistry);
+
+        // 仅标记事务活动而不激活同步器，模拟 SYNCHRONIZATION_NEVER 等无法登记回调场景
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+
+        assertEquals("ok:张三", proxy.create("张三"));
+
+        ArgumentCaptor<LogRecord> captor = ArgumentCaptor.forClass(LogRecord.class);
+        verify(handler).handle(captor.capture());
+        LogRecord record = captor.getValue();
+        assertEquals(500, record.getStatus());
+        assertNotNull(record.getErrorMsg());
+        assertTrue(record.getErrorMsg().contains("无法登记"), record.getErrorMsg());
+        assertEquals(1.0, meterRegistry.counter("ycr.log.error.total", "module", "用户管理").count());
     }
 
     /** 测试目标：方法级 @Log 标注 */

@@ -33,9 +33,3 @@ ycr:
       path-style-access: ${M0_S3_PATH_STYLE:true}
       access-key: ${M0_S3_ACCESS_KEY}
       secret-key: ${M0_S3_SECRET_KEY}
-  web:
-    response:
-      enabled: true
-      exclude-paths:
-        - /api/payment/wechat/notify/**
-        - /actuator/**

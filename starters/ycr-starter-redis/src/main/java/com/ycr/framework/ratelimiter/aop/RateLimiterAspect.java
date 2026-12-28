@@ -27,10 +27,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.lang.reflect.Method;
 import java.time.Duration;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 限流切面
@@ -46,19 +43,11 @@ import java.util.Map;
 @Order(YcrAspectOrder.RATE_LIMITER)
 public class RateLimiterAspect {
 
-    private static final int MAX_LIMITER_CACHE = 1024;
     private static final Duration MIN_KEY_TTL = Duration.ofSeconds(60);
 
     private final RateLimiterProperties properties;
     private final RedissonClient redissonClient;
     private final MeterRegistry meterRegistry;
-    private final Map<String, RRateLimiter> limiterCache = Collections.synchronizedMap(
-            new LinkedHashMap<>(16, 0.75f, true) {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<String, RRateLimiter> eldest) {
-                    return size() > MAX_LIMITER_CACHE;
-                }
-            });
     private final SpelExpressionParser parser = new SpelExpressionParser();
     private final ParameterNameDiscoverer parameterNameDiscoverer = new DefaultParameterNameDiscoverer();
 
@@ -92,14 +81,11 @@ public class RateLimiterAspect {
             RateType rateType = rateLimiter.type() == LimitType.CLUSTER ? RateType.PER_CLIENT : RateType.OVERALL;
             Duration interval = Duration.ofMillis(rateLimiter.unit().toMillis(rateLimiter.interval()));
 
-            RRateLimiter limiter = limiterCache.get(key);
-            if (limiter == null) {
-                limiter = redissonClient.getRateLimiter(key);
-                limiter.trySetRate(rateType, rateLimiter.rate(), interval);
-                Duration ttl = interval.multipliedBy(2);
-                limiter.expire(ttl.compareTo(MIN_KEY_TTL) < 0 ? MIN_KEY_TTL : ttl);
-                limiterCache.put(key, limiter);
-            }
+            // 本地句柄不能证明 Redis 键仍然存活。按需原子初始化，已有配额不重置。
+            RRateLimiter limiter = redissonClient.getRateLimiter(key);
+            Duration ttl = interval.multipliedBy(2);
+            limiter.trySetRate(rateType, rateLimiter.rate(), interval,
+                    ttl.compareTo(MIN_KEY_TTL) < 0 ? MIN_KEY_TTL : ttl);
 
             return !limiter.tryAcquire();
         } catch (RateLimiterException e) {

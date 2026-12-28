@@ -33,10 +33,10 @@ public class LogRecord implements Serializable {
     /** 请求参数（按 includes 采集，敏感键已脱敏） */
     private String requestParams;
 
-    /** 响应状态码：成功 200，异常 500 */
+    /** 响应状态码：成功 200，异常或事务未确认提交 500 */
     private Integer status;
 
-    /** 错误信息（异常时填充） */
+    /** 错误信息（异常或事务未确认提交时填充） */
     private String errorMsg;
 
     /** 耗时（毫秒） */

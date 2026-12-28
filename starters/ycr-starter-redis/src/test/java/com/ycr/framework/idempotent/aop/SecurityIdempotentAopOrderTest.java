@@ -22,7 +22,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.test.util.AopTestUtils;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -59,8 +58,6 @@ class SecurityIdempotentAopOrderTest {
         RBucket<Object> bucket = mock(RBucket.class);
 
         when(redissonClient.getRateLimiter(anyString())).thenReturn(rateLimiter);
-        when(rateLimiter.trySetRate(any(), anyLong(), any(Duration.class))).thenReturn(true);
-        when(rateLimiter.expire(any(Duration.class))).thenReturn(true);
         when(rateLimiter.tryAcquire()).thenAnswer(inv -> {
             events.add("RATE_LIMITER");
             return true;

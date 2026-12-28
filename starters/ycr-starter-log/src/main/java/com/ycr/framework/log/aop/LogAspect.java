@@ -23,6 +23,11 @@ import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.core.annotation.Order;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.TransactionExecution;
+import org.springframework.transaction.TransactionExecutionListener;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.util.ClassUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -42,8 +47,9 @@ import java.util.stream.Collectors;
 /**
  * 操作日志切面
  *
- * <p>环绕 {@code @Log} 标注的方法：执行前同步采集方法/请求/操作人/请求头/UA/IP 归属地（保证异步落库不丢上下文），
- * 对敏感参数脱敏；执行后采集请求体/响应体；记录状态/耗时，交给 {@link LogHandler} 处理（可同步或异步）。
+ * <p>环绕 {@code @Log} 标注的方法：执行前同步采集方法/请求/操作人/请求头/UA/IP 归属地（保证异步落库或事务回调落盘不丢上下文），
+ * 对敏感参数脱敏；执行后采集请求体/响应体；区分方法返回与真实提交结果，外层存在活动事务时延后至
+ * {@code afterCompletion} 按最终提交结果落盘，无法登记回调或状态未知时不判为成功。
  * body 序列化经 {@link LogJsonSupport}，任何序列化异常静默降级不影响业务。</p>
  *
  * @author ycr
@@ -56,7 +62,10 @@ public class LogAspect {
     /** 脱敏占位 */
     private static final String MASK = "******";
     /** 强制脱敏的请求头（不区分大小写），不受 sensitiveKeys 配置影响 */
-    private static final Set<String> FORCE_MASK_HEADERS = Set.of("authorization", "cookie", "set-cookie");
+    private static final Set<String> FORCE_MASK_HEADERS = Set.of("authorization", "proxy-authorization",
+            "cookie", "set-cookie", "x-api-key", "idempotency-key");
+    private static final boolean TX_PRESENT = ClassUtils.isPresent(
+            "org.springframework.transaction.support.TransactionSynchronizationManager", LogAspect.class.getClassLoader());
 
     private final LogHandler logHandler;
     private final LogProperties properties;
@@ -108,24 +117,111 @@ public class LogAspect {
             record.setRequestBody(serializeRequestBody(joinPoint));
         }
 
+        boolean deferred = false;
+        LogRecord previous = pending.get();
+        pending.set(record);
         try {
             Object result = joinPoint.proceed();
-            record.setStatus(200);
             if (includes.contains(Include.RESPONSE_BODY)) {
                 record.setResponseBody(jsonSupport.serialize(result, properties.getMaxBodyLength()));
             }
+            if (record.getStatus() != null) {
+                // 内层独立事务已完成，不能再绑定到恢复后的外层事务。
+                return result;
+            }
+            if (TX_PRESENT && TransactionCallback.active()) {
+                deferred = TransactionCallback.register(this, record, startTime);
+                if (!deferred) {
+                    markFailure(record, "无法登记事务完成回调，无法确认操作已提交");
+                }
+            } else {
+                record.setStatus(200);
+            }
             return result;
         } catch (Throwable e) {
-            record.setStatus(500);
-            record.setErrorMsg(e.getMessage());
-            if (meterRegistry != null) {
-                meterRegistry.counter("ycr.log.error.total",
-                        "module", StrUtil.blankToDefault(record.getModule(), "default")).increment();
-            }
+            // 异常原文可能携带 SQL、凭据或请求载荷，审计只留类型，排障通过 Trace 关联。
+            markFailure(record, e.getClass().getSimpleName());
             throw e;
         } finally {
-            record.setElapsedTime(System.currentTimeMillis() - startTime);
-            dispatch(record);
+            if (previous == null) {
+                pending.remove();
+            } else {
+                pending.set(previous);
+            }
+            if (!deferred) {
+                record.setElapsedTime(System.currentTimeMillis() - startTime);
+                dispatch(record);
+            }
+        }
+    }
+
+    private final ThreadLocal<LogRecord> pending = new ThreadLocal<>();
+
+    /** 内层事务先于方法返回结束，只记录最终状态，仍由切面在退出时投递一次。 */
+    public static final class CompletionListener implements TransactionExecutionListener {
+        private final LogAspect aspect;
+
+        public CompletionListener(LogAspect aspect) {
+            this.aspect = aspect;
+        }
+
+        @Override
+        public void afterBegin(TransactionExecution tx, Throwable failure) {
+            LogRecord record = aspect.pending.get();
+            if (record != null && failure == null && tx.isNewTransaction()) {
+                aspect.pending.remove();
+                if (!TransactionCallback.register(aspect, record, null)) {
+                    aspect.markFailure(record, "无法登记事务完成回调，无法确认操作已提交");
+                }
+            }
+        }
+    }
+
+    // 通过内部类隔离可选 spring-tx，避免无事务应用加载切面时触发 JVM 类型校验。
+    private record TransactionCallback(LogAspect aspect, LogRecord record, Long startTime)
+            implements TransactionSynchronization {
+        static boolean active() {
+            return TransactionSynchronizationManager.isActualTransactionActive();
+        }
+
+        static boolean register(LogAspect aspect, LogRecord record, Long startTime) {
+            if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+                return false;
+            }
+            try {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionCallback(aspect, record, startTime));
+                return true;
+            } catch (IllegalStateException ex) {
+                log.warn("无法登记审计日志事务回调", ex);
+                return false;
+            }
+        }
+
+        @Override
+        public void afterCompletion(int status) {
+            if (status == STATUS_COMMITTED) {
+                record.setStatus(200);
+            } else {
+                aspect.markFailure(record, status == STATUS_ROLLED_BACK
+                        ? "外层事务已回滚，操作未生效" : "外层事务完成状态未知，无法确认操作已提交");
+            }
+            if (startTime != null) {
+                record.setElapsedTime(System.currentTimeMillis() - startTime);
+                aspect.dispatch(record);
+            }
+        }
+    }
+
+    private void markFailure(LogRecord record, String errorMsg) {
+        if (record.getStatus() != null && record.getStatus() == 500) {
+            record.setErrorMsg(errorMsg);
+            return;
+        }
+        record.setStatus(500);
+        record.setErrorMsg(errorMsg);
+        if (meterRegistry != null) {
+            meterRegistry.counter("ycr.log.error.total",
+                    "module", StrUtil.blankToDefault(record.getModule(), "default")).increment();
         }
     }
 
@@ -142,7 +238,11 @@ public class LogAspect {
     /** 同步/异步分发，异步执行器缺失时退化为同步 */
     private void dispatch(LogRecord record) {
         if (properties.isAsync() && executor != null) {
-            executor.execute(() -> safeHandle(record));
+            try {
+                executor.execute(() -> safeHandle(record));
+            } catch (Exception e) {
+                log.error("操作日志异步分发失败", e);
+            }
         } else {
             safeHandle(record);
         }
@@ -294,18 +394,8 @@ public class LogAspect {
         return key != null && sensitiveKeys.contains(key.toLowerCase(Locale.ROOT));
     }
 
-    /** 解析客户端真实 IP：X-Forwarded-For → X-Real-IP → RemoteAddr */
+    /** 仅取直连来源地址，不盲信 X-Forwarded-For / X-Real-IP 等客户端可伪造转发头 */
     private String getClientIp(HttpServletRequest request) {
-        String ip = request.getHeader("X-Forwarded-For");
-        if (StrUtil.isBlank(ip) || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("X-Real-IP");
-        }
-        if (StrUtil.isBlank(ip) || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getRemoteAddr();
-        }
-        if (ip != null && ip.contains(",")) {
-            ip = ip.split(",")[0].trim();
-        }
-        return ip;
+        return request.getRemoteAddr();
     }
 }

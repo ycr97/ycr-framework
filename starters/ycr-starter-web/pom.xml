@@ -13,7 +13,7 @@
 
     <artifactId>ycr-starter-web</artifactId>
     <name>YCR Starter Web</name>
-    <description>Web 模块 - 全局异常处理、可选响应包装、CORS、XSS 防护、国际化与 Servlet 工具</description>
+    <description>Web 模块 - 全局异常处理与 Servlet 工具</description>
 
     <dependencies>
         <dependency>

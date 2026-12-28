@@ -38,7 +38,7 @@
     </scm>
 
     <properties>
-        <revision>1.0.0-SNAPSHOT</revision>
+        <revision>1.0.0-rc1</revision>
     </properties>
 
     <dependencyManagement>

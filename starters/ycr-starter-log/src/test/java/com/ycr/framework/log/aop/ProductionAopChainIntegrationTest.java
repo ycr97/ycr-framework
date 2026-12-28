@@ -20,6 +20,7 @@ import org.apache.ibatis.mapping.SqlCommandType;
 import com.ycr.framework.idempotent.annotation.Idempotent;
 import com.ycr.framework.idempotent.aop.IdempotentAspect;
 import com.ycr.framework.idempotent.autoconfigure.IdempotentAutoConfiguration;
+import com.ycr.framework.idempotent.exception.IdempotentException;
 import com.ycr.framework.log.annotation.Log;
 import com.ycr.framework.log.autoconfigure.LogAutoConfiguration;
 import com.ycr.framework.log.handler.LogHandler;
@@ -27,6 +28,7 @@ import com.ycr.framework.log.model.LogRecord;
 import com.ycr.framework.ratelimiter.annotation.RateLimiter;
 import com.ycr.framework.ratelimiter.aop.RateLimiterAspect;
 import com.ycr.framework.ratelimiter.autoconfigure.RateLimiterAutoConfiguration;
+import com.ycr.framework.ratelimiter.exception.RateLimiterException;
 import com.ycr.framework.security.annotation.RequireLogin;
 import com.ycr.framework.security.annotation.RequirePermission;
 import com.ycr.framework.security.aspect.AuthorizeAspect;
@@ -48,13 +50,16 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.SmartTransactionObject;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -62,6 +67,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -69,6 +75,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -90,6 +97,10 @@ class ProductionAopChainIntegrationTest {
         AuthorizedOperationContextHolder.clear();
         InterceptorIgnoreHelper.clearIgnoreStrategy();
         DataScopeContext.clear();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+        TransactionSynchronizationManager.setActualTransactionActive(false);
     }
 
     private ApplicationContextRunner newRunner(ChainRecorder recorder, RedissonClient redissonClient) {
@@ -117,8 +128,6 @@ class ProductionAopChainIntegrationTest {
         RBucket<Object> bucket = mock(RBucket.class);
 
         when(redissonClient.getRateLimiter(anyString())).thenReturn(rateLimiter);
-        when(rateLimiter.trySetRate(any(), anyLong(), any(Duration.class))).thenReturn(true);
-        when(rateLimiter.expire(any(Duration.class))).thenReturn(true);
         when(rateLimiter.tryAcquire()).thenAnswer(inv -> {
             recorder.events.add("RATE_LIMITER:op=" + currentOpCode() + ":dpIgnore=" + isDataPermissionIgnored());
             return true;
@@ -126,10 +135,12 @@ class ProductionAopChainIntegrationTest {
 
         when(redissonClient.getBucket(anyString())).thenReturn(bucket);
         when(bucket.trySet(anyString(), anyLong(), any(TimeUnit.class))).thenAnswer(inv -> {
+            recorder.lastIdempotentOwner.set(inv.getArgument(0));
             recorder.events.add("IDEMPOTENT:lock:op=" + currentOpCode() + ":dpIgnore=" + isDataPermissionIgnored());
             return true;
         });
         when(bucket.compareAndSet(anyString(), isNull())).thenAnswer(inv -> {
+            recorder.lastReleasedOwner.set(inv.getArgument(0));
             recorder.events.add("IDEMPOTENT:release");
             return true;
         });
@@ -159,7 +170,7 @@ class ProductionAopChainIntegrationTest {
             assertThat(logRecord.getStatus()).isEqualTo(500);
             assertThat(logRecord.getMethodName()).isEqualTo("exportBypassingDataPermission");
             assertThat(logRecord.getOperatorId()).isEqualTo(100L);
-            assertThat(logRecord.getErrorMsg()).contains("order:export");
+            assertThat(logRecord.getErrorMsg()).isEqualTo("ForbiddenException");
 
             // 2. 仅执行到 RateLimiter(200) 后被 AuthorizeAspect(300) 拦截，随后 LogAspect(100) 落盘
             assertThat(recorder.events).containsExactly(
@@ -248,7 +259,7 @@ class ProductionAopChainIntegrationTest {
                     "LOG:status=500:method=failingExport");
             assertThat(recorder.logRecords).hasSize(1);
             assertThat(recorder.logRecords.get(0).getStatus()).isEqualTo(500);
-            assertThat(recorder.logRecords.get(0).getErrorMsg()).isEqualTo("biz-boom");
+            assertThat(recorder.logRecords.get(0).getErrorMsg()).isEqualTo("IllegalStateException");
 
             // 异常退出后线程上下文彻底清理
             assertThat(AuthorizedOperationContextHolder.current()).isNull();
@@ -305,6 +316,252 @@ class ProductionAopChainIntegrationTest {
         });
     }
 
+    @Test
+    @DisplayName("场景E：同代理内层提交异常时Log应记录500且幂等键保留不释放")
+    void scenarioESameProxyCommitExceptionShouldLog500AndRetainIdempotentKey() {
+        ChainRecorder recorder = new ChainRecorder();
+        RedissonHarness redis = createRedissonHarness(recorder);
+
+        newRunner(recorder, redis.client).run(context -> {
+            OrderWorkflowService service = context.getBean(OrderWorkflowService.class);
+            RecordingTransactionManager txManager = context.getBean(RecordingTransactionManager.class);
+            txManager.failNextCommitWith(new TransactionSystemException("inner-commit-boom"));
+
+            setUser(Set.of("order:export"));
+            assertThatThrownBy(() -> service.exportBypassingDataPermission("req-same-proxy-commit-fail"))
+                    .isInstanceOf(TransactionSystemException.class)
+                    .hasMessage("inner-commit-boom");
+
+            // 1. Log(100) 位于事务外侧，必须捕获提交异常并按 500 落盘
+            assertThat(recorder.logRecords).hasSize(1);
+            LogRecord logRecord = recorder.logRecords.get(0);
+            assertThat(logRecord.getStatus()).isEqualTo(500);
+            assertThat(logRecord.getMethodName()).isEqualTo("exportBypassingDataPermission");
+            assertThat(logRecord.getErrorMsg()).isEqualTo("TransactionSystemException");
+
+            // 2. 提交异常时数据库状态不确定，幂等键必须保留不释放
+            verify(redis.bucket).trySet(anyString(), anyLong(), any(TimeUnit.class));
+            verify(redis.bucket, never()).compareAndSet(anyString(), isNull());
+            assertThat(recorder.events).containsExactly(
+                    "RATE_LIMITER:op=none:dpIgnore=false",
+                    "IDEMPOTENT:lock:op=order:export:dpIgnore=true",
+                    "TX:begin:op=order:export:dpIgnore=true",
+                    "TARGET:export:op=order:export:dpIgnore=true:txActive=true",
+                    "TX:commit-failed:TransactionSystemException",
+                    "LOG:status=500:method=exportBypassingDataPermission");
+            assertThat(AuthorizedOperationContextHolder.current()).isNull();
+            assertThat(isDataPermissionIgnored()).isFalse();
+        });
+    }
+
+    @Test
+    @DisplayName("场景F：跨代理外层事务提交时Log延后至afterCompletion记200且幂等键保留")
+    void scenarioFCrossProxyOuterCommitShouldDeferLogAndRetainIdempotentKey() {
+        ChainRecorder recorder = new ChainRecorder();
+        RedissonHarness redis = createRedissonHarness(recorder);
+
+        newRunner(recorder, redis.client).run(context -> {
+            OuterTransactionalOrderFacade outerFacade = context.getBean(OuterTransactionalOrderFacade.class);
+            OuterTransactionalOrderFacade rawOuter = AopTestUtils.getTargetObject(outerFacade);
+            assertThat(AopUtils.isAopProxy(outerFacade)).isTrue();
+
+            setUser(Set.of("order:export"));
+            assertThat(outerFacade.commitAfterInnerExport("req-outer-commit"))
+                    .isEqualTo("exported:req-outer-commit");
+
+            // 内层方法返回时尚未提交，审计日志延后至外层事务提交后才落盘
+            assertThat(rawOuter.logEmittedBeforeOuterCompletion).isFalse();
+            assertThat(recorder.logRecords).hasSize(1);
+            assertThat(recorder.logRecords.get(0).getStatus()).isEqualTo(200);
+            assertThat(recorder.logRecords.get(0).getErrorMsg()).isNull();
+            assertThat(recorder.logRecords.get(0).getMethodName()).isEqualTo("exportBypassingDataPermission");
+
+            // 外层提交成功后幂等键保留
+            verify(redis.bucket).trySet(anyString(), anyLong(), any(TimeUnit.class));
+            verify(redis.bucket, never()).compareAndSet(anyString(), isNull());
+            assertThat(recorder.events).containsExactly(
+                    "TX:begin:op=none:dpIgnore=false",
+                    "RATE_LIMITER:op=none:dpIgnore=false",
+                    "IDEMPOTENT:lock:op=order:export:dpIgnore=true",
+                    "TARGET:export:op=order:export:dpIgnore=true:txActive=true",
+                    "TX:commit",
+                    "LOG:status=200:method=exportBypassingDataPermission");
+            assertThat(AuthorizedOperationContextHolder.current()).isNull();
+            assertThat(isDataPermissionIgnored()).isFalse();
+        });
+    }
+
+    @Test
+    @DisplayName("场景G：跨代理外层事务回滚时虽内层已返回但Log记500且幂等键按owner条件释放")
+    void scenarioGCrossProxyOuterRollbackShouldLog500AndReleaseIdempotentKeyByOwner() {
+        ChainRecorder recorder = new ChainRecorder();
+        RedissonHarness redis = createRedissonHarness(recorder);
+
+        newRunner(recorder, redis.client).run(context -> {
+            OuterTransactionalOrderFacade outerFacade = context.getBean(OuterTransactionalOrderFacade.class);
+            OuterTransactionalOrderFacade rawOuter = AopTestUtils.getTargetObject(outerFacade);
+
+            setUser(Set.of("order:export"));
+            assertThatThrownBy(() -> outerFacade.rollbackAfterInnerExport("req-outer-rollback"))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("outer-rollback");
+
+            // 内层返回时未提前落盘，外层回滚后按 500 落盘
+            assertThat(rawOuter.logEmittedBeforeOuterCompletion).isFalse();
+            assertThat(recorder.logRecords).hasSize(1);
+            LogRecord logRecord = recorder.logRecords.get(0);
+            assertThat(logRecord.getStatus()).isEqualTo(500);
+            assertThat(logRecord.getMethodName()).isEqualTo("exportBypassingDataPermission");
+            assertThat(logRecord.getErrorMsg()).contains("回滚");
+
+            // 外层回滚后按原占键 owner token 条件释放幂等键
+            String ownerToken = recorder.lastIdempotentOwner.get();
+            assertThat(ownerToken).isNotBlank();
+            verify(redis.bucket).compareAndSet(ownerToken, null);
+            assertThat(recorder.lastReleasedOwner.get()).isEqualTo(ownerToken);
+
+            int rollbackIdx = recorder.events.indexOf("TX:rollback");
+            int releaseIdx = recorder.events.indexOf("IDEMPOTENT:release");
+            int logIdx = recorder.events.indexOf("LOG:status=500:method=exportBypassingDataPermission");
+            assertThat(rollbackIdx).isGreaterThan(0);
+            assertThat(releaseIdx).isGreaterThan(rollbackIdx);
+            assertThat(logIdx).isGreaterThan(rollbackIdx);
+            assertThat(AuthorizedOperationContextHolder.current()).isNull();
+            assertThat(isDataPermissionIgnored()).isFalse();
+        });
+    }
+
+    @Test
+    @DisplayName("场景H：跨代理外层事务提交异常产生UNKNOWN时Log记500且幂等键保留")
+    void scenarioHCrossProxyOuterCommitUnknownShouldLog500AndRetainIdempotentKey() {
+        ChainRecorder recorder = new ChainRecorder();
+        RedissonHarness redis = createRedissonHarness(recorder);
+
+        newRunner(recorder, redis.client).run(context -> {
+            OuterTransactionalOrderFacade outerFacade = context.getBean(OuterTransactionalOrderFacade.class);
+            OuterTransactionalOrderFacade rawOuter = AopTestUtils.getTargetObject(outerFacade);
+            RecordingTransactionManager txManager = context.getBean(RecordingTransactionManager.class);
+            txManager.failNextCommitWith(new TransactionSystemException("outer-commit-boom"));
+
+            setUser(Set.of("order:export"));
+            assertThatThrownBy(() -> outerFacade.commitAfterInnerExport("req-outer-unknown"))
+                    .isInstanceOf(TransactionSystemException.class)
+                    .hasMessage("outer-commit-boom");
+
+            // 提交异常触发 afterCompletion(STATUS_UNKNOWN)：Log 不能判成功，幂等键必须保留
+            assertThat(rawOuter.logEmittedBeforeOuterCompletion).isFalse();
+            assertThat(recorder.logRecords).hasSize(1);
+            LogRecord logRecord = recorder.logRecords.get(0);
+            assertThat(logRecord.getStatus()).isEqualTo(500);
+            assertThat(logRecord.getMethodName()).isEqualTo("exportBypassingDataPermission");
+            assertThat(logRecord.getErrorMsg()).contains("未知");
+
+            verify(redis.bucket).trySet(anyString(), anyLong(), any(TimeUnit.class));
+            verify(redis.bucket, never()).compareAndSet(anyString(), isNull());
+            assertThat(recorder.events).containsExactly(
+                    "TX:begin:op=none:dpIgnore=false",
+                    "RATE_LIMITER:op=none:dpIgnore=false",
+                    "IDEMPOTENT:lock:op=order:export:dpIgnore=true",
+                    "TARGET:export:op=order:export:dpIgnore=true:txActive=true",
+                    "TX:commit-failed:TransactionSystemException",
+                    "LOG:status=500:method=exportBypassingDataPermission");
+            assertThat(AuthorizedOperationContextHolder.current()).isNull();
+            assertThat(isDataPermissionIgnored()).isFalse();
+        });
+    }
+
+    @Test
+    @DisplayName("场景I：限流拒绝时Log记500且不占幂等键、不进入授权数据权限与事务")
+    void scenarioIRateLimiterRejectionShouldLog500WithoutOccupyingIdempotentKey() {
+        ChainRecorder recorder = new ChainRecorder();
+        RedissonHarness redis = createRedissonHarness(recorder);
+        doAnswer(inv -> {
+            recorder.events.add("RATE_LIMITER:rejected");
+            return false;
+        }).when(redis.rateLimiter).tryAcquire();
+
+        newRunner(recorder, redis.client).run(context -> {
+            OrderWorkflowService service = context.getBean(OrderWorkflowService.class);
+            OrderWorkflowService rawService = AopTestUtils.getTargetObject(service);
+
+            setUser(Set.of("order:export"));
+            assertThatThrownBy(() -> service.exportBypassingDataPermission("req-rate-limited"))
+                    .isInstanceOf(RateLimiterException.class);
+
+            assertThat(recorder.logRecords).hasSize(1);
+            assertThat(recorder.logRecords.get(0).getStatus()).isEqualTo(500);
+            assertThat(recorder.logRecords.get(0).getMethodName()).isEqualTo("exportBypassingDataPermission");
+            verify(redis.bucket, never()).trySet(anyString(), anyLong(), any(TimeUnit.class));
+            assertThat(rawService.executions.get()).isZero();
+            assertThat(recorder.events).containsExactly(
+                    "RATE_LIMITER:rejected",
+                    "LOG:status=500:method=exportBypassingDataPermission");
+            assertThat(AuthorizedOperationContextHolder.current()).isNull();
+            assertThat(isDataPermissionIgnored()).isFalse();
+        });
+    }
+
+    @Test
+    @DisplayName("场景J：幂等重复拒绝时Log记500、不进入事务且不误删原占键")
+    void scenarioJIdempotentDuplicateRejectionShouldLog500WithoutEnteringTxOrReleasingOwner() {
+        ChainRecorder recorder = new ChainRecorder();
+        RedissonHarness redis = createRedissonHarness(recorder);
+        doAnswer(inv -> {
+            recorder.events.add("IDEMPOTENT:rejected");
+            return false;
+        }).when(redis.bucket).trySet(anyString(), anyLong(), any(TimeUnit.class));
+
+        newRunner(recorder, redis.client).run(context -> {
+            OrderWorkflowService service = context.getBean(OrderWorkflowService.class);
+            OrderWorkflowService rawService = AopTestUtils.getTargetObject(service);
+
+            setUser(Set.of("order:export"));
+            assertThatThrownBy(() -> service.exportBypassingDataPermission("req-dup"))
+                    .isInstanceOf(IdempotentException.class);
+
+            assertThat(recorder.logRecords).hasSize(1);
+            assertThat(recorder.logRecords.get(0).getStatus()).isEqualTo(500);
+            assertThat(recorder.logRecords.get(0).getMethodName()).isEqualTo("exportBypassingDataPermission");
+            verify(redis.bucket, never()).compareAndSet(anyString(), isNull());
+            assertThat(rawService.executions.get()).isZero();
+            assertThat(recorder.events).containsExactly(
+                    "RATE_LIMITER:op=none:dpIgnore=false",
+                    "IDEMPOTENT:rejected",
+                    "LOG:status=500:method=exportBypassingDataPermission");
+            assertThat(AuthorizedOperationContextHolder.current()).isNull();
+            assertThat(isDataPermissionIgnored()).isFalse();
+        });
+    }
+
+    @Test
+    @DisplayName("同代理正常返回但事务标记回滚时应释放占位且不能记成功")
+    void silentRollbackMustReleaseOwnerAndFailAudit() {
+        ChainRecorder recorder = new ChainRecorder();
+        RedissonHarness redis = createRedissonHarness(recorder);
+        newRunner(recorder, redis.client).run(context -> {
+            setUser(Set.of("order:export"));
+            context.getBean(OrderWorkflowService.class).completionProbe("rollback");
+            assertThat(recorder.events).contains("TX:rollback");
+            verify(redis.bucket).compareAndSet(recorder.lastIdempotentOwner.get(), null);
+            assertThat(recorder.logRecords).singleElement().extracting(LogRecord::getStatus).isEqualTo(500);
+        });
+    }
+
+    @Test
+    @DisplayName("提交后回调抛普通运行时异常也不能释放已提交占位")
+    void afterCommitFailureMustNotReleaseCommittedOwner() {
+        ChainRecorder recorder = new ChainRecorder();
+        RedissonHarness redis = createRedissonHarness(recorder);
+        newRunner(recorder, redis.client).run(context -> {
+            setUser(Set.of("order:export"));
+            assertThatThrownBy(() -> context.getBean(OrderWorkflowService.class).completionProbe("committed"))
+                    .hasMessage("after commit");
+            assertThat(recorder.events).contains("TX:commit");
+            verify(redis.bucket, never()).compareAndSet(anyString(), isNull());
+            assertThat(recorder.logRecords).singleElement().extracting(LogRecord::getStatus).isEqualTo(500);
+        });
+    }
+
     private void assertProductionAspectsRegistered(org.springframework.context.ApplicationContext context) {
         assertThat(context.getBeansOfType(LogAspect.class)).hasSize(1);
         assertThat(context.getBeansOfType(RateLimiterAspect.class)).hasSize(1);
@@ -339,12 +596,16 @@ class ProductionAopChainIntegrationTest {
         final List<LogRecord> logRecords = new CopyOnWriteArrayList<>();
         final List<String> observedOperationInDataScopeResolver = new CopyOnWriteArrayList<>();
         final AtomicInteger dataScopeResolverInvocations = new AtomicInteger();
+        final AtomicReference<String> lastIdempotentOwner = new AtomicReference<>();
+        final AtomicReference<String> lastReleasedOwner = new AtomicReference<>();
 
         void reset() {
             events.clear();
             logRecords.clear();
             observedOperationInDataScopeResolver.clear();
             dataScopeResolverInvocations.set(0);
+            lastIdempotentOwner.set(null);
+            lastReleasedOwner.set(null);
         }
     }
 
@@ -396,8 +657,11 @@ class ProductionAopChainIntegrationTest {
         }
 
         @Bean
-        RecordingTransactionManager transactionManager(ChainRecorder recorder) {
-            return new RecordingTransactionManager(recorder);
+        RecordingTransactionManager transactionManager(ChainRecorder recorder,
+                List<org.springframework.transaction.TransactionExecutionListener> listeners) {
+            var manager = new RecordingTransactionManager(recorder);
+            listeners.forEach(manager::addListener);
+            return manager;
         }
 
         @Bean
@@ -415,34 +679,103 @@ class ProductionAopChainIntegrationTest {
         OrderFacadeController orderFacadeController(OrderHelperService helper, OrderWorkflowService workflow) {
             return new OrderFacadeController(helper, workflow);
         }
+
+        @Bean
+        OuterTransactionalOrderFacade outerTransactionalOrderFacade(OrderWorkflowService workflow,
+                                                                    ChainRecorder recorder) {
+            return new OuterTransactionalOrderFacade(workflow, recorder);
+        }
     }
 
     static class RecordingTransactionManager extends AbstractPlatformTransactionManager {
 
         private final ChainRecorder recorder;
+        private final ThreadLocal<TxObject> currentTx = new ThreadLocal<>();
+        private volatile RuntimeException nextCommitException;
 
         RecordingTransactionManager(ChainRecorder recorder) {
             this.recorder = recorder;
         }
 
+        void failNextCommitWith(RuntimeException exception) {
+            this.nextCommitException = exception;
+        }
+
         @Override
         protected Object doGetTransaction() {
-            return new Object();
+            TxObject existing = currentTx.get();
+            return existing != null ? existing : new TxObject();
+        }
+
+        @Override
+        protected boolean isExistingTransaction(Object transaction) {
+            return ((TxObject) transaction).active;
         }
 
         @Override
         protected void doBegin(Object transaction, TransactionDefinition definition) {
+            TxObject tx = (TxObject) transaction;
+            tx.active = true;
+            currentTx.set(tx);
             recorder.events.add("TX:begin:op=" + currentOpCode() + ":dpIgnore=" + isDataPermissionIgnored());
         }
 
         @Override
         protected void doCommit(DefaultTransactionStatus status) {
+            RuntimeException ex = this.nextCommitException;
+            this.nextCommitException = null;
+            if (ex != null) {
+                recorder.events.add("TX:commit-failed:" + ex.getClass().getSimpleName());
+                throw ex;
+            }
             recorder.events.add("TX:commit");
         }
 
         @Override
         protected void doRollback(DefaultTransactionStatus status) {
             recorder.events.add("TX:rollback");
+        }
+
+        @Override
+        protected void doSetRollbackOnly(DefaultTransactionStatus status) {
+            ((TxObject) status.getTransaction()).rollbackOnly = true;
+        }
+
+        @Override
+        protected Object doSuspend(Object transaction) {
+            TxObject suspended = currentTx.get();
+            currentTx.remove();
+            return suspended;
+        }
+
+        @Override
+        protected void doResume(Object transaction, Object suspendedResources) {
+            if (suspendedResources instanceof TxObject tx) {
+                currentTx.set(tx);
+            }
+        }
+
+        @Override
+        protected void doCleanupAfterCompletion(Object transaction) {
+            TxObject tx = (TxObject) transaction;
+            tx.active = false;
+            tx.rollbackOnly = false;
+            currentTx.remove();
+        }
+
+        static final class TxObject implements SmartTransactionObject {
+            boolean active;
+            boolean rollbackOnly;
+
+            @Override
+            public boolean isRollbackOnly() {
+                return rollbackOnly;
+            }
+
+            @Override
+            public void flush() {
+                // 测试事务管理器无需刷新缓冲
+            }
         }
     }
 
@@ -455,6 +788,23 @@ class ProductionAopChainIntegrationTest {
         OrderWorkflowService(ChainRecorder recorder, MultiDataPermissionHandler dataPermissionSqlHandler) {
             this.recorder = recorder;
             this.dataPermissionSqlHandler = dataPermissionSqlHandler;
+        }
+
+        @Log("事务完成探针")
+        @RequirePermission("order:export")
+        @Idempotent(key = "#requestId")
+        @Transactional
+        public void completionProbe(String requestId) {
+            if ("rollback".equals(requestId)) {
+                TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+                return;
+            }
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    throw new IllegalStateException("after commit");
+                }
+            });
         }
 
         @Log(value = "导出订单（忽略数据权限）", module = "order")
@@ -542,6 +892,33 @@ class ProductionAopChainIntegrationTest {
                 observedDpIgnoreAfterInnerFailure = isDataPermissionIgnored();
                 throw ex;
             }
+        }
+    }
+
+    /** 跨代理外层事务编排门面，用于验证外层事务提交、回滚与提交异常对内层切面链的影响 */
+    static class OuterTransactionalOrderFacade {
+
+        private final OrderWorkflowService workflow;
+        private final ChainRecorder recorder;
+        boolean logEmittedBeforeOuterCompletion;
+
+        OuterTransactionalOrderFacade(OrderWorkflowService workflow, ChainRecorder recorder) {
+            this.workflow = workflow;
+            this.recorder = recorder;
+        }
+
+        @Transactional
+        public String commitAfterInnerExport(String requestId) {
+            String result = workflow.exportBypassingDataPermission(requestId);
+            logEmittedBeforeOuterCompletion = !recorder.logRecords.isEmpty();
+            return result;
+        }
+
+        @Transactional
+        public void rollbackAfterInnerExport(String requestId) {
+            workflow.exportBypassingDataPermission(requestId);
+            logEmittedBeforeOuterCompletion = !recorder.logRecords.isEmpty();
+            throw new IllegalStateException("outer-rollback");
         }
     }
 }

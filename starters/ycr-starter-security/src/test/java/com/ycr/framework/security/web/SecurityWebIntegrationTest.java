@@ -25,6 +25,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -45,8 +47,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "ycr.security.route-protection-enabled=true",
                 "ycr.security.permit-paths[0]=/public/**",
                 "ycr.security.permit-paths[1]=/error",
-                "ycr.web.cors.enabled=true",
-                "ycr.web.cors.allowed-origins[0]=https://client.example",
                 "spring.main.banner-mode=off"
         })
 @AutoConfigureMockMvc
@@ -168,6 +168,19 @@ class SecurityWebIntegrationTest {
             return (userContext, request) -> {
                 if ("REVOKED_SESSION".equals(userContext.getSource())) {
                     throw new AuthException("会话已撤销");
+                }
+            };
+        }
+
+        @Bean
+        WebMvcConfigurer corsConfigurer() {
+            return new WebMvcConfigurer() {
+                @Override
+                public void addCorsMappings(CorsRegistry registry) {
+                    registry.addMapping("/**")
+                            .allowedOriginPatterns("https://client.example")
+                            .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                            .allowedHeaders("*");
                 }
             };
         }

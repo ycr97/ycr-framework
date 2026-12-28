@@ -3,9 +3,9 @@ set -euo pipefail
 
 mode="${1:-fast}"
 case "$mode" in
-  fast|integration|all) ;;
+  fast|integration|all|release) ;;
   *)
-    echo "Usage: $0 [fast|integration|all]" >&2
+    echo "Usage: $0 [fast|integration|all|release]" >&2
     exit 2
     ;;
 esac
@@ -16,8 +16,12 @@ framework_dir="${workspace_root}/ycr-framework"
 cloud_dir="${workspace_root}/ycr-cloud"
 admin_dir="${workspace_root}/ycr-admin"
 
-export YCR_LOCAL_REPO="${YCR_LOCAL_REPO:-$HOME/.m2/ycr-integration}"
-mkdir -p "${YCR_LOCAL_REPO}"
+if [[ "$mode" == release ]]; then
+  export YCR_LOCAL_REPO="${YCR_CANDIDATE_REPO:-}"
+else
+  export YCR_LOCAL_REPO="${YCR_LOCAL_REPO:-$HOME/.m2/ycr-integration}"
+  mkdir -p "${YCR_LOCAL_REPO}"
+fi
 
 ensure_java_21() {
   local current_ver=""
@@ -41,7 +45,6 @@ ensure_java_21() {
     exit 1
   fi
 }
-ensure_java_21
 
 ensure_docker_host() {
   if [[ -z "${DOCKER_HOST:-}" ]] && command -v docker >/dev/null 2>&1; then
@@ -52,7 +55,6 @@ ensure_docker_host() {
     fi
   fi
 }
-ensure_docker_host
 
 evidence_root="${YCR_EVIDENCE_DIR:-${workspace_root}/.local/ycr-verify/$(date +%Y%m%d-%H%M%S)}"
 mkdir -p "${evidence_root}"/{environment,framework,autoconfiguration,redis,mysql,postgresql,external-consumer,admin,workspace}
@@ -79,7 +81,7 @@ print_summary() {
     echo "==================== YCR Workspace Verification Summary ===================="
     echo "Mode: ${mode}"
     echo "Workspace Root: ${workspace_root}"
-    echo "Isolated Maven Repo: ${YCR_LOCAL_REPO}"
+    echo "Maven Repo: ${YCR_LOCAL_REPO}"
     echo "Evidence Dir: ${evidence_root}"
     printf "%-38s %-10s %s\n" "Stage" "Status" "Detail"
     printf "%-38s %-10s %s\n" "--------------------------------------" "----------" "----------------------------------------"
@@ -90,7 +92,64 @@ print_summary() {
     echo "============================================================================"
   } | tee "${evidence_root}/workspace/summary.txt"
 }
-trap 'cleanup; print_summary' EXIT
+# 只记录完成的阶段。首错退出时，用下一项标记失败，其余阶段不再运行。
+stage_plan=()
+if [[ "$mode" == release ]]; then
+  stage_plan+=(release:consumers)
+else
+  if [[ "$mode" != integration ]]; then
+    stage_plan+=(framework:static-contracts framework:reactor-install framework:autoconfig-and-convergence)
+  fi
+  if [[ "$mode" != fast ]]; then
+    if [[ "$mode" == all ]]; then
+      stage_plan+=(framework:install-reuse)
+    else
+      stage_plan+=(framework:fresh-install)
+    fi
+    stage_plan+=(framework:redis-7.4-it framework:sql-mysql-it framework:sql-postgresql-it framework:external-consumer)
+  fi
+  if [[ -f "$cloud_dir/pom.xml" ]]; then
+    stage_plan+=(framework:install-reuse cloud:reactor-install)
+    if [[ "$mode" != fast ]]; then stage_plan+=(cloud:integration); fi
+  else
+    stage_plan+=(cloud:all)
+  fi
+  if [[ -f "$admin_dir/server/pom.xml" ]]; then
+    stage_plan+=("admin:verify (non-A)")
+    if [[ "$mode" != integration ]]; then stage_plan+=("admin:artifact-audit-fast (non-A)"); fi
+    if [[ "$mode" == all ]]; then stage_plan+=("admin:backend-reuse (non-A)"); fi
+    if [[ "$mode" != fast ]]; then
+      stage_plan+=("admin:frontend-build (non-A)" "admin:artifact-audit (non-A)" "admin:verify-auth (non-A)")
+    fi
+  else
+    stage_plan+=(admin:all)
+    if [[ "$mode" == all ]]; then stage_plan+=(admin:all); fi
+  fi
+fi
+
+on_exit() {
+  local rc="$1" i="${#summary_lines[@]}"
+  trap - EXIT
+  set +e
+  cleanup
+  if [[ "$rc" != 0 ]]; then
+    if [[ "$initializing" == true ]]; then
+      record workspace:init FAIL "exit_code=$rc"
+    else
+      record "${stage_plan[$i]:-workspace:unknown}" FAIL "exit_code=$rc"
+      i=$((i+1))
+    fi
+    for ((; i < ${#stage_plan[@]}; i++)); do
+      record "${stage_plan[$i]}" NOT_RUN "aborted after first failure"
+    done
+  fi
+  print_summary
+  exit "$rc"
+}
+initializing=true
+trap 'on_exit $?' EXIT
+ensure_java_21
+if [[ "$mode" != release ]]; then ensure_docker_host; fi
 
 mvn_repo_arg="-Dmaven.repo.local=${YCR_LOCAL_REPO}"
 
@@ -132,6 +191,15 @@ record_environment_snapshot() {
   } > "${env_file}"
 }
 record_environment_snapshot
+initializing=false
+if [[ "$mode" == release ]]; then
+  : "${YCR_CANDIDATE_REPO:?Set YCR_CANDIDATE_REPO to the immutable candidate directory}"
+  [[ -d "$YCR_CANDIDATE_REPO/io/github/ycr97" ]] || { echo "Missing candidate artifacts" >&2; exit 1; }
+  export YCR_RELEASE_EVIDENCE_DIR="${YCR_RELEASE_EVIDENCE_DIR:-$evidence_root/release}"
+  bash "$framework_dir/scripts/check-release-consumers.sh"
+  record release:consumers PASS "three independent BOM combinations"
+  exit 0
+fi
 
 ensure_framework_installed_in_this_run() {
   if [[ "${FRAMEWORK_INSTALLED_IN_THIS_RUN}" == "true" ]]; then
@@ -215,19 +283,22 @@ run_framework_integration() {
   local redis_txt_1="${framework_dir}/starters/ycr-starter-redis/target/surefire-reports/com.ycr.framework.idempotent.integration.IdempotentRedisIntegrationTest.txt"
   local redis_xml_2="${framework_dir}/starters/ycr-starter-auth-satoken/target/surefire-reports/TEST-com.ycr.framework.auth.integration.SaTokenRedisIntegrationTest.xml"
   local redis_txt_2="${framework_dir}/starters/ycr-starter-auth-satoken/target/surefire-reports/com.ycr.framework.auth.integration.SaTokenRedisIntegrationTest.txt"
-  rm -f "${redis_xml_1}" "${redis_txt_1}" "${redis_xml_2}" "${redis_txt_2}"
+  local redis_xml_3="${framework_dir}/starters/ycr-starter-redis/target/surefire-reports/TEST-com.ycr.framework.ratelimiter.integration.RateLimiterRedisIntegrationTest.xml"
+  local redis_txt_3="${framework_dir}/starters/ycr-starter-redis/target/surefire-reports/com.ycr.framework.ratelimiter.integration.RateLimiterRedisIntegrationTest.txt"
+  local redis_reports=("${redis_xml_1}" "${redis_txt_1}" "${redis_xml_2}" "${redis_txt_2}" "${redis_xml_3}" "${redis_txt_3}")
+  rm -f "${redis_reports[@]}"
 
   local redis_start_epoch
   redis_start_epoch="$(date +%s)"
   local redis_rc=0
   (
-    cd "${framework_dir}"
+    cd "${framework_dir}" || exit $?
     YCR_REDIS_INTEGRATION_TESTS=true \
     YCR_TEST_REDIS_ADDRESS="redis://${redis_addr}" \
       mvn -B -ntp "${mvn_repo_arg}" -pl :ycr-starter-redis,:ycr-starter-auth-satoken test -Dtest='*RedisIntegrationTest' \
       | tee "${evidence_root}/redis/redis-it.log"
   ) || redis_rc=$?
-  preserve_files "${evidence_root}/redis/surefire-reports" "${redis_xml_1}" "${redis_txt_1}" "${redis_xml_2}" "${redis_txt_2}"
+  preserve_files "${evidence_root}/redis/surefire-reports" "${redis_reports[@]}"
   docker rm -f "${redis_container}" >/dev/null 2>&1 || true
   redis_container=""
   if [[ "${redis_rc}" -ne 0 ]]; then
@@ -239,11 +310,12 @@ run_framework_integration() {
     ./scripts/verify-surefire-reports.sh \
       --context "redis-7.4" \
       --min-mtime "${redis_start_epoch}" \
-      "${redis_xml_1}:com.ycr.framework.idempotent.integration.IdempotentRedisIntegrationTest:1" \
+      "${redis_xml_1}:com.ycr.framework.idempotent.integration.IdempotentRedisIntegrationTest:5" \
+      "${redis_xml_3}:com.ycr.framework.ratelimiter.integration.RateLimiterRedisIntegrationTest:3" \
       "${redis_xml_2}:com.ycr.framework.auth.integration.SaTokenRedisIntegrationTest:2" \
       | tee "${evidence_root}/redis/surefire-summary.txt"
   )
-  record "framework:redis-7.4-it" "PASS" "Idempotent(1) + SaToken(2) = 3 executed, 0 skipped, fresh XML archived"
+  record "framework:redis-7.4-it" "PASS" "Idempotent + RateLimiter + SaToken, 0 skipped, $(tail -1 "${evidence_root}/redis/surefire-summary.txt")"
 
   local sql_xml_1="${framework_dir}/starters/ycr-starter-data-mp/target/surefire-reports/TEST-com.ycr.framework.data.permission.integration.SqlDialectMatrixIntegrationTest.xml"
   local sql_txt_1="${framework_dir}/starters/ycr-starter-data-mp/target/surefire-reports/com.ycr.framework.data.permission.integration.SqlDialectMatrixIntegrationTest.txt"
@@ -261,7 +333,7 @@ run_framework_integration() {
     sql_start_epoch="$(date +%s)"
     local sql_rc=0
     (
-      cd "${framework_dir}"
+      cd "${framework_dir}" || exit $?
       YCR_DIALECT_INTEGRATION_TESTS=true \
       YCR_TEST_DATABASE="${db}" \
         mvn -B -ntp "${mvn_repo_arg}" -pl :ycr-starter-data-mp test \

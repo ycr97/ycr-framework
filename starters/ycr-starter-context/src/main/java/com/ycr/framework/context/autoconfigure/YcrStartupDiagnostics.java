@@ -24,12 +24,8 @@ public class YcrStartupDiagnostics implements ApplicationListener<ApplicationRea
     private static final Map<String, String> OPT_IN_TOGGLES = new LinkedHashMap<>();
 
     static {
-        OPT_IN_TOGGLES.put("web.response", "ycr.web.response.enabled");
-        OPT_IN_TOGGLES.put("web.cors", "ycr.web.cors.enabled");
-        OPT_IN_TOGGLES.put("web.xss", "ycr.protect.xss.enabled");
         OPT_IN_TOGGLES.put("data.tenant", "ycr.tenant.enabled");
         OPT_IN_TOGGLES.put("data.permission", "ycr.data.permission.enabled");
-        OPT_IN_TOGGLES.put("data.id-generate", "ycr.id.enabled");
         OPT_IN_TOGGLES.put("encrypt", "ycr.encrypt.enabled");
         OPT_IN_TOGGLES.put("security.route-protection", "ycr.security.route-protection-enabled");
         OPT_IN_TOGGLES.put("auth.satoken", "ycr.auth.satoken.enabled");

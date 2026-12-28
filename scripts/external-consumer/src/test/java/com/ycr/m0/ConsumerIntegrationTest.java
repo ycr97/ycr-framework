@@ -12,6 +12,7 @@ import com.ycr.framework.context.enums.UserContextSource;
 import com.ycr.framework.context.holder.UserContextHolder;
 import com.ycr.framework.context.model.UserContext;
 import com.ycr.framework.context.resolver.UserContextResolveRequest;
+import com.ycr.framework.core.model.R;
 import com.ycr.framework.data.model.BaseDO;
 import com.ycr.framework.log.util.LogJsonSupport;
 import com.ycr.framework.security.annotation.RequireLogin;
@@ -290,56 +291,58 @@ class ConsumerIntegrationTest {
         }
 
         @GetMapping("/probe/json")
-        public Map<String, ?> json() {
-            return Map.of("large", 9007199254740992L, "time", LocalDateTime.of(2026, 11, 19, 1, 2, 3));
+        public R<Map<String, ?>> json() {
+            return R.ok(Map.of("large", 9007199254740992L, "time", LocalDateTime.of(2026, 11, 19, 1, 2, 3)));
         }
 
         @PostMapping("/probe/validation")
-        public Input validate(@RequestBody @Valid Input input) {
-            return input;
+        public R<Input> validate(@RequestBody @Valid Input input) {
+            return R.ok(input);
         }
 
         @PostMapping("/api/admin/login")
-        public Map<String, String> staffLogin() {
-            return Map.of("token", staff.login(identity("employee", Set.of("probe:read"))).getTokenValue());
+        public R<Map<String, String>> staffLogin() {
+            return R.ok(Map.of("token", staff.login(identity("employee", Set.of("probe:read"))).getTokenValue()));
         }
 
         @PostMapping("/api/app/login")
-        public Map<String, String> customerLogin() {
+        public R<Map<String, String>> customerLogin() {
             String token = customers.createLoginSession(7L);
             customers.getTokenSessionByToken(token, true)
                     .set(SaTokenSessionManager.SESSION_KEY_USER_CONTEXT, identity("customer", Set.of()));
-            return Map.of("token", token);
+            return R.ok(Map.of("token", token));
         }
 
         @GetMapping("/api/admin/me")
         @RequirePermission("probe:read")
-        public String staffMe() {
-            return UserContextHolder.get().getUsername();
+        public R<String> staffMe() {
+            return R.ok(UserContextHolder.get().getUsername());
         }
 
         @GetMapping("/api/admin/extra-permission")
         @RequirePermission("probe:extra")
-        public String extraPermission() {
-            return "unreachable";
+        public R<String> extraPermission() {
+            return R.ok("unreachable");
         }
 
         @GetMapping("/api/app/me")
         @RequireLogin
-        public String customerMe() {
-            return UserContextHolder.get().getUsername();
+        public R<String> customerMe() {
+            return R.ok(UserContextHolder.get().getUsername());
         }
 
         @PostMapping("/api/admin/logout")
         @RequireLogin
-        public void staffLogout() {
+        public R<Void> staffLogout() {
             staff.logout();
+            return R.ok();
         }
 
         @PostMapping("/api/app/logout")
         @RequireLogin
-        public void customerLogout(@RequestHeader("Authorization") String bearer) {
+        public R<Void> customerLogout(@RequestHeader("Authorization") String bearer) {
             customers.logoutByTokenValue(bearer.substring("Bearer ".length()));
+            return R.ok();
         }
 
         @PostMapping("/api/payment/wechat/notify/probe")

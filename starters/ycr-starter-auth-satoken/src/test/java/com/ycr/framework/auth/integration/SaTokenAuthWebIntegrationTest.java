@@ -25,6 +25,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -47,8 +49,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 "ycr.security.permit-paths[2]=/error",
                 "ycr.auth.satoken.enabled=true",
                 "ycr.auth.satoken.auth-domain=web-integration-test",
-                "ycr.web.cors.enabled=true",
-                "ycr.web.cors.allowed-origins[0]=https://frontend.example",
                 "spring.main.banner-mode=off"
         })
 @AutoConfigureMockMvc
@@ -190,6 +190,19 @@ class SaTokenAuthWebIntegrationTest {
         ContextCredentialSkipPolicy reloginSkipPolicy() {
             return request -> "POST".equalsIgnoreCase(request.getMethod())
                     && "/login".equals(request.getRequestURI());
+        }
+
+        @Bean
+        WebMvcConfigurer corsConfigurer() {
+            return new WebMvcConfigurer() {
+                @Override
+                public void addCorsMappings(CorsRegistry registry) {
+                    registry.addMapping("/**")
+                            .allowedOriginPatterns("https://frontend.example")
+                            .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                            .allowedHeaders("*");
+                }
+            };
         }
 
         @Bean

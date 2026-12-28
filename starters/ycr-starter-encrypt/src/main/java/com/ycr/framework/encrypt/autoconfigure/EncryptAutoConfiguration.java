@@ -19,6 +19,7 @@ import org.springframework.util.StringUtils;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 加解密自动配置
@@ -66,9 +67,16 @@ public class EncryptAutoConfiguration {
         return new EncryptHandlerLifecycle(encryptHandler);
     }
 
+    /**
+     * {@link EncryptHandlerHolder} 容器生命周期绑定器。
+     *
+     * <p>容器启动时绑定当前 {@link EncryptHandler}，容器关闭时仅按本次绑定身份原子解绑，
+     * 避免多容器交错关闭误清其他容器绑定。</p>
+     */
     public static class EncryptHandlerLifecycle implements InitializingBean, DisposableBean {
 
         private final EncryptHandler encryptHandler;
+        private final AtomicReference<Runnable> unbindAction = new AtomicReference<>();
 
         public EncryptHandlerLifecycle(EncryptHandler encryptHandler) {
             this.encryptHandler = encryptHandler;
@@ -76,12 +84,15 @@ public class EncryptAutoConfiguration {
 
         @Override
         public void afterPropertiesSet() {
-            EncryptHandlerHolder.set(encryptHandler);
+            unbindAction.set(EncryptHandlerHolder.bind(encryptHandler));
         }
 
         @Override
         public void destroy() {
-            EncryptHandlerHolder.clear();
+            Runnable unbind = unbindAction.getAndSet(null);
+            if (unbind != null) {
+                unbind.run();
+            }
         }
     }
 }

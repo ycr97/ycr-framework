@@ -37,7 +37,6 @@ class RateLimiterAspectTest {
         RedissonClient client = mock(RedissonClient.class);
         RRateLimiter limiter = mock(RRateLimiter.class);
         when(client.getRateLimiter(anyString())).thenReturn(limiter);
-        when(limiter.trySetRate(any(RateType.class), anyLong(), any(Duration.class))).thenReturn(true);
         when(limiter.tryAcquire()).thenReturn(true, true, false);
         DemoService proxy = weave(client);
 
@@ -55,7 +54,6 @@ class RateLimiterAspectTest {
         RedissonClient client = mock(RedissonClient.class);
         RRateLimiter limiter = mock(RRateLimiter.class);
         when(client.getRateLimiter(anyString())).thenReturn(limiter);
-        when(limiter.trySetRate(any(RateType.class), anyLong(), any(Duration.class))).thenReturn(true);
         when(limiter.tryAcquire()).thenReturn(true);
         DemoService proxy = weave(client);
 
@@ -72,13 +70,12 @@ class RateLimiterAspectTest {
         RedissonClient client = mock(RedissonClient.class);
         RRateLimiter limiter = mock(RRateLimiter.class);
         when(client.getRateLimiter(anyString())).thenReturn(limiter);
-        when(limiter.trySetRate(any(RateType.class), anyLong(), any(Duration.class))).thenReturn(true);
         when(limiter.tryAcquire()).thenReturn(true);
         DemoService proxy = weave(client);
 
         proxy.hit();
 
-        verify(limiter).trySetRate(eq(RateType.OVERALL), eq(2L), any(Duration.class));
+        verify(limiter).trySetRate(RateType.OVERALL, 2L, Duration.ofSeconds(1), Duration.ofSeconds(60));
     }
 
     @Test

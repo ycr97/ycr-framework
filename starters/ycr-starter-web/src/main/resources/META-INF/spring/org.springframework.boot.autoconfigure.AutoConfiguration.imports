@@ -1,4 +1,1 @@
-com.ycr.framework.web.autoconfigure.CorsAutoConfiguration
 com.ycr.framework.web.autoconfigure.WebAutoConfiguration
-com.ycr.framework.i18n.autoconfigure.I18nAutoConfiguration
-com.ycr.framework.protect.xss.autoconfigure.XssAutoConfiguration

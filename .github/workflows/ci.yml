@@ -61,6 +61,8 @@ jobs:
           rm -f \
             starters/ycr-starter-redis/target/surefire-reports/TEST-com.ycr.framework.idempotent.integration.IdempotentRedisIntegrationTest.xml \
             starters/ycr-starter-redis/target/surefire-reports/com.ycr.framework.idempotent.integration.IdempotentRedisIntegrationTest.txt \
+            starters/ycr-starter-redis/target/surefire-reports/TEST-com.ycr.framework.ratelimiter.integration.RateLimiterRedisIntegrationTest.xml \
+            starters/ycr-starter-redis/target/surefire-reports/com.ycr.framework.ratelimiter.integration.RateLimiterRedisIntegrationTest.txt \
             starters/ycr-starter-auth-satoken/target/surefire-reports/TEST-com.ycr.framework.auth.integration.SaTokenRedisIntegrationTest.xml \
             starters/ycr-starter-auth-satoken/target/surefire-reports/com.ycr.framework.auth.integration.SaTokenRedisIntegrationTest.txt
           start_epoch="$(date +%s)"
@@ -68,7 +70,8 @@ jobs:
           ./scripts/verify-surefire-reports.sh \
             --context redis-7.4 \
             --min-mtime "${start_epoch}" \
-            "starters/ycr-starter-redis/target/surefire-reports/TEST-com.ycr.framework.idempotent.integration.IdempotentRedisIntegrationTest.xml:com.ycr.framework.idempotent.integration.IdempotentRedisIntegrationTest:1" \
+            "starters/ycr-starter-redis/target/surefire-reports/TEST-com.ycr.framework.idempotent.integration.IdempotentRedisIntegrationTest.xml:com.ycr.framework.idempotent.integration.IdempotentRedisIntegrationTest:5" \
+            "starters/ycr-starter-redis/target/surefire-reports/TEST-com.ycr.framework.ratelimiter.integration.RateLimiterRedisIntegrationTest.xml:com.ycr.framework.ratelimiter.integration.RateLimiterRedisIntegrationTest:3" \
             "starters/ycr-starter-auth-satoken/target/surefire-reports/TEST-com.ycr.framework.auth.integration.SaTokenRedisIntegrationTest.xml:com.ycr.framework.auth.integration.SaTokenRedisIntegrationTest:2"
 
   database-dialect-matrix:

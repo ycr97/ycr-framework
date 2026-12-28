@@ -1,15 +1,21 @@
 package com.ycr.framework.log.autoconfigure;
 
+import com.ycr.framework.log.annotation.Log;
 import com.ycr.framework.log.aop.LogAspect;
 import com.ycr.framework.log.handler.LogHandler;
 import com.ycr.framework.log.handler.Slf4jLogHandler;
 import com.ycr.framework.log.model.LogRecord;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -78,6 +84,33 @@ class LogAutoConfigurationTest {
                 .run(context -> assertThat(
                         context.getBean(com.ycr.framework.log.handler.IpRegionResolver.class).resolve("1"))
                         .isEqualTo("X"));
+    }
+
+    @Test
+    @DisplayName("缺少spring-tx依赖时自动配置与切面仍应正常加载并工作")
+    void shouldLoadAndExecuteLogAspectWithoutSpringTx() {
+        List<LogRecord> records = new ArrayList<>();
+        runner.withClassLoader(new FilteredClassLoader("org.springframework.transaction"))
+                .withBean(LogHandler.class, () -> records::add)
+                .run(context -> {
+                    assertThat(context).hasSingleBean(LogAspect.class);
+
+                    AspectJProxyFactory factory = new AspectJProxyFactory(new SimpleLoggedTarget());
+                    factory.addAspect(context.getBean(LogAspect.class));
+                    SimpleLoggedTarget proxy = factory.getProxy();
+
+                    assertThat(proxy.ping()).isEqualTo("pong");
+                    assertThat(records).hasSize(1);
+                    assertThat(records.get(0).getStatus()).isEqualTo(200);
+                    assertThat(records.get(0).getDescription()).isEqualTo("健康检查");
+                });
+    }
+
+    static class SimpleLoggedTarget {
+        @Log("健康检查")
+        public String ping() {
+            return "pong";
+        }
     }
 
     @Configuration
