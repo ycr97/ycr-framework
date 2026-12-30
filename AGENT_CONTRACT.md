@@ -1,7 +1,7 @@
 # YCR Framework Agent Contract
 
 > 面向 Coding Agent 与开发者的精炼契约速查（Java 21 · Spring Boot 4.1.2 · Jackson 3 · `io.github.ycr97`）。
-> 状态：`ycr-framework` 与 `ycr-cloud` 处于 **`1.0.0-rc1` 发布候选准备阶段**。
+> 里程碑 B 基线为 `milestone-b-1.0.0-rc1`，Maven 版本为 `1.0.0-rc1`。
 > 原则：**零私有魔术 DSL，核心安全红线由底座硬化兜底；常规业务优先编写直白显式的标准 Spring / MyBatis-Plus 代码。**
 
 ---
@@ -29,7 +29,7 @@
 | `ycr-starter-redis` | `RedisUtils`、`RedisLockUtils`、`@RateLimiter`（`trusted-proxies` 与键 TTL）、`@Idempotent`（SpEL / `Idempotency-Key` / 简单 Record 指纹与事务边界协同） |
 | `ycr-starter-log` | 统一 `@Log` 操作审计（已退出 `@MethodLog`）、`LogHandler` SPI、`LogJsonSupport` 脱敏、`IpRegionResolver` SPI、按事务最终状态记录、可选 Micrometer 错误计数 |
 | `ycr-starter-storage` | `FileStorageService`（Local 路径穿越防护 / S3 兼容实现，`software.amazon.awssdk:s3` 为可选依赖） |
-| `ycr-starter-api-doc` | SpringDoc 3.x OpenAPI 自动配置 + `ycr.api-doc.enabled=false` 由 `ApiDocDisabledFilter` 彻底阻断文档与 Swagger UI（返回 404） |
+| `ycr-starter-api-doc` | SpringDoc 3.x OpenAPI 自动配置 + `ycr.api-doc.enabled=false` 由 `ApiDocDisabledFilter` 拦截默认文档路径（返回 404） |
 
 > 跨服务内部身份协议（`gateway-trust`/`mixed`、签名头、防重放、`AppContext`）与内部 HTTP RPC 客户端已退出 `ycr-framework`，由独立仓库 `ycr-cloud` 提供。
 
@@ -37,12 +37,14 @@
 
 | 级别 | 规则 | 能力清单 |
 | --- | --- | --- |
-| **Level 1（注解/调用触发）** | 满足前置条件时默认装配，开关以各模块配置为准 | `ycr.cache.enabled`、`@RateLimiter`、`@Idempotent`、`@Require*`（`ycr.security.enabled`）、`@Log`（`ycr.log.enabled`）、`@JsonMask`、`GlobalExceptionHandler`、`TraceFilter`、`ycr.data.mp.auto-fill-enabled`/`pagination-enabled`、`ycr.api-doc.enabled` |
-| **Level 2（全局隐式副作用）** | **默认关闭**，必须显式配置 `enabled: true` | `ycr.security.route-protection-enabled`、`ycr.tenant.enabled`、`ycr.data.permission.enabled`、`ycr.encrypt.enabled`、`ycr.auth.satoken.enabled`、`ycr.storage.enabled` |
+| **Level 1（满足条件默认装配）** | 业务注解在调用时生效。过滤器、异常处理和文档端点等可随引入生效 | `ycr.cache.enabled`、`@RateLimiter`、`@Idempotent`、`@Require*`（`ycr.security.enabled`）、`@Log`（`ycr.log.enabled`）、`@JsonMask`、`GlobalExceptionHandler`、`TraceFilter`、`ycr.data.mp.auto-fill-enabled`/`pagination-enabled`、`ycr.api-doc.enabled` |
+| **Level 2（全局隐式副作用）** | **默认关闭**，按右列完整键名显式设为 `true` | `ycr.security.route-protection-enabled`、`ycr.tenant.enabled`、`ycr.data.permission.enabled`、`ycr.encrypt.enabled`、`ycr.auth.satoken.enabled`、`ycr.storage.enabled` |
 
 统一 AOP 顺序（`YcrAspectOrder`）：`LogAspect(100)` → `RateLimiterAspect(200)` → `AuthorizeAspect(300)` → `DataPermissionAspect(400)` → `IdempotentAspect(500)` → Spring Transaction(`LOWEST_PRECEDENCE`)。
 
 ## 4. 关键配置键、退出能力与组件边界
+
+以下是配置速查。缓存、限流和幂等三项显式开启时要求 `RedissonClient`，未使用时省略对应项。
 
 ```yaml
 ycr:
@@ -79,28 +81,26 @@ ycr:
   storage:
     enabled: false
     type: local                          # local（须配 local.path）| s3（须引 awssdk:s3 并配 bucket/凭据）
-    max-file-size: 100MB
+    max-file-size: 100MB                 # 当前仅 S3 实现使用，本地存储需由应用限制大小
   api-doc:
-    enabled: true                        # 生产环境设为 false 彻底阻断文档与 Swagger UI 并返回 404
+    enabled: true                        # 生产环境设为 false，另查自定义路径和网关映射
 ```
 
-### P2 / P3 / P5 迁移与已退出能力（必读）
+### 迁移与已退出能力
 
 1. **认证与入口保护分离**：`ycr.auth.satoken.enabled=true` 不再自动开启全局路由保护，须显式开启 `ycr.security.route-protection-enabled=true` 并将公开路径迁至 `ycr.security.permit-paths`（旧键 `ycr.auth.satoken.permit-paths`、`endpoint-policy` 触发启动失败）。
 2. **远程权限与云端信任配置已退出 Framework**：旧键 `ycr.security.permission.mode`、`sensitive-permissions` 与 `ycr.context.security-mode` / `trust-headers` / `header-sign.*` 均触发启动快速失败；本地应用移除旧键，跨服务模式迁往 `ycr-cloud`。
 3. **身份三态与重新登录例外**：携带无效/过期/撤销凭据时（含普通公开路径），Filter 直接返回 401；仅 `ContextCredentialSkipPolicy` 精确声明的登录入口可跳过旧 Token，且仍须校验本次登录凭据。
-4. **P5 退出能力与替代**：
+4. **退出能力与替代**：
    - Web 退出响应包装、XSS、CORS、通用 i18n：`ycr.web.response.enabled`、`ycr.web.cors.enabled`、`ycr.protect.xss.enabled`、`ycr.i18n.enabled` 显式设为 `true` 启动快速失败（`false` 或未配置不报错）。业务接口显式返回 `R<T>`，协议回调保留原始响应；CORS 用 `WebMvcConfigurer`，i18n 用 Spring `MessageSource`/`LocaleResolver`，XSS 按场景做校验/清洗/编码。
    - Data/Core 退出 `Query` DSL、自研 ID、`BaseMapperX`、`WrapperHelper`：持久化与查询直接使用 MP 原生 `BaseMapper` / `LambdaQueryWrapper` / XML，主键沿用数据库自增或 MP 原生 `@TableId`，分页用 `MpPageHelper`。
    - Log 退出 `@MethodLog`：统一使用 `@Log`。
 
-### Redis / Log / 可选组件边界
+### 任务入口
 
-- **Redis（`ycr-starter-redis`）**：`ycr.cache.enabled`、`ycr.ratelimiter.enabled`、`ycr.idempotent.enabled` 存在 `RedissonClient` 时装配；缺 `RedissonClient` 默认跳过并记诊断，显式 `enabled=true` 时启动失败。`RedisUtils` 关闭时仅解绑不代关客户端。共享 Redis 各应用须配置不同 `spring.application.name` 或独立键前缀，升级后键格式变更，避免新旧实例在防重窗口混跑。`@RateLimiter` 令牌桶键自动设置最小 60s（或 `2*interval`）TTL。`@Idempotent` 键优先级：显式标量 SpEL（失败/空值直拒不回退）→ 最长 128 字符 `Idempotency-Key` → 标量/枚举/时间类型/单层简单 Record 指纹（文件、流、集合、复杂 DTO 须显式给键）；主体仅取已验证上下文；放在对应写事务 Service 入口，手工事务管理器须接入 Spring `TransactionExecutionListener` Bean，仅确认回滚条件释放，提交或结果不明保留至 TTL，关键写入仍需业务唯一约束。
-- **Log（`ycr-starter-log`）**：仅取容器 `remoteAddr`（反代清洗由部署方负责）；强制脱敏 `Authorization`/`Cookie`/`X-Api-Key`/`Idempotency-Key` 等头，其余敏感字段通过 `ycr.log.sensitive-keys` 扩展；异常仅保留类型与 TraceId，不记凭据与原文；存在事务时延后至 `afterCompletion` 按最终状态交给 LogHandler。
-- **可选组件**：`ycr-starter-encrypt` 启用时须配置 `keys` 或 `aes-key`（互斥）或自定义 `KeyProvider`/`EncryptHandler` Bean，并在实体字段/ResultMap 显式指定 `EncryptTypeHandler`；`ycr-starter-storage` 启用 `local` 须配 `ycr.storage.local.path`，启用 `s3` 须显式引入 `software.amazon.awssdk:s3` 并配置 `bucket` 与凭据（或自定义 `S3Client`/`FileStorageService`），缺依赖或不支持类型启动失败；`ycr-starter-api-doc` 生产环境务必设 `ycr.api-doc.enabled=false`。
-
-每个防重注解只覆盖一笔业务操作。多笔独立交易应分别控制幂等性。
+- [身份授权](docs/security.md)与[行级权限](docs/data-permission.md)分别说明登录例外、授权帧和写入校验。
+- [限流、幂等与审计](docs/idempotent.md)说明键来源、事务回调和审计可信边界。每笔独立交易分别控制幂等性。共享 Redis 时区分应用名或前缀，避免不同键格式的实例在防重窗口内混跑。`RedisUtils` 销毁时仅解绑，客户端由其所有者关闭。
+- [可选组件](docs/starter-production-baseline.md)列出加密、存储、JSON 和 API 文档的上线检查。
 
 ### Controller 示例（显式 `R<T>`，查询交由 Service 和 Mapper）
 
@@ -123,10 +123,6 @@ public R<ItemDTO> getItem(@PathVariable Long id) {
 6. **MyBatis-Plus 拦截器链序**：自定义 `MybatisPlusInterceptor` 必须满足 `TenantLineInnerInterceptor → DataPermissionInterceptor → PaginationInnerInterceptor`，禁止重复注册安全插件。
 7. **禁止污染 `ycr-core` 与契约模块**：`ycr-core` 与 `*-client` 不得引入 Spring / Servlet / ORM 依赖。
 
-## 6. 工作区验证命令
+## 6. 验证
 
-```bash
-scripts/ycr-workspace-verify.sh all
-# 已有平台 + Framework、Platform + Framework、Platform + Cloud。将路径替换为实际候选目录。
-YCR_CANDIDATE_REPO="$PWD/.local/candidates/1.0.0-rc1" scripts/ycr-workspace-verify.sh release
-```
+按[验证指南](docs/ci.md)选择单仓检查、真实 Redis / 双数据库回归或三仓联调。父工作区脚本不随本仓分发。模块与接入示例见 [README](README.md)。

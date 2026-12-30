@@ -73,4 +73,4 @@
 - 修复 nonce 在验签前消耗及时间戳溢出边界。
 - 移除未生效的端点放行配置，避免错误安全假设。
 
-完整审查结论见 [0.9.0-RC1 生产安全审查](docs/security-audit-0.9.0-RC1.md)。
+完整审查结论见 [0.9.0-RC1 生产安全审查](https://github.com/ycr97/ycr-framework/blob/ef7c4b5d9ed3e6afa0652ae7116c78e5f76f89e8/docs/security-audit-0.9.0-RC1.md)。

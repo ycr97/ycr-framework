@@ -2,7 +2,7 @@
 
 YCR Framework 是面向 **Java 21 + Spring Boot 4.1.2 + Jackson 3 + Coding Agent 协作** 设计的精干企业级后端底座（Apache License 2.0）。
 
-> 当前状态：`ycr-framework` 与 `ycr-cloud` 均处于 **`1.0.0-rc1` 发布候选准备阶段**。原 Spring Boot 3.3（`0.9.0-RC5`）及历史实验模块归档于分支 `archive/boot-3.3`。
+> 里程碑 B 已封版。三仓 Git 标签为 `milestone-b-1.0.0-rc1`，Maven 版本为 `1.0.0-rc1`。接入前请确认制品在所用 Maven 仓库中可用，或按[验证指南](docs/ci.md)从源码安装。
 
 全仓收敛为 **12 个高内聚业务模块 + 2 个解耦 BOM**，包含独立的 `ycr-starter-security`，不包含 `ycr-starter-rpc`。跨服务内部身份协议与内部 HTTP RPC 已迁至独立仓库 `ycr-cloud`；参考后台 `ycr-admin` 消费 `ycr-platform-bom` + `ycr-framework-bom`。
 
@@ -26,7 +26,7 @@ ycr-framework/
     ├── ycr-starter-redis/         # RedisUtils、RedisLockUtils、@RateLimiter、@Idempotent（缺 RedissonClient 默认跳过）
     ├── ycr-starter-log/           # 统一 @Log 操作审计 + 脱敏管线 + 按事务最终状态记录 + 可选 Micrometer 指标
     ├── ycr-starter-storage/       # FileStorageService（Local 路径穿越防护 / S3 兼容，默认关闭）
-    └── ycr-starter-api-doc/       # SpringDoc 3.x OpenAPI + ycr.api-doc.enabled=false 彻底关闭并返回 404
+    └── ycr-starter-api-doc/       # SpringDoc 3.x OpenAPI + ycr.api-doc.enabled=false 关闭默认文档端点并返回 404
 ```
 
 > 微服务接入请使用独立仓库 `ycr-cloud`：按顺序导入 `ycr-platform-bom` + `ycr-cloud-bom`（传递导入 `ycr-framework-bom`），按需引入 `ycr-starter-cloud-context`（`AppContext` 仅含 `appId`）与 `ycr-starter-cloud-rpc`。
@@ -91,26 +91,20 @@ public class OrderController {
 }
 ```
 
-## P5 能力收敛与使用边界
+## 从旧版本迁移
 
 - **已退出能力**：全局响应包装、全局 XSS、通用 CORS、通用 i18n、查询 DSL（`Query`）、自研 ID 生成器、`BaseMapperX`、`WrapperHelper`、`@MethodLog`。
 - **推荐替代**：接口显式返回 `R<T>`（协议回调保持原始响应）；CORS/i18n 使用 Spring Boot 原生机制；ORM 查询与主键策略直接使用 MyBatis-Plus 原生能力与 `MpPageHelper`；操作审计统一使用 `@Log`。
 - **完整契约**：两级装配规则、配置键、Redis/Log/可选组件边界及 7 条红线见 [AGENT_CONTRACT.md](AGENT_CONTRACT.md)。
 
-## 本地与工作区验证
+## 按任务查文档
 
-要求 Java 21、Maven 3.9+（集成/联调测试需 Docker、Python 3、openssl；实际结果以运行输出为准）：
+| 任务 | 重点 |
+|---|---|
+| [接入身份认证和授权](docs/security.md) | 区分凭据解析、公开路由与操作权限，排查 401 和 403 |
+| [新增受管业务表](docs/data-permission.md) | 租户隔离、行范围、写入归属及嵌套授权 |
+| [保护写接口](docs/idempotent.md) | 幂等键隔离、事务结果、限流与审计 |
+| [上线可选组件](docs/starter-production-baseline.md) | 文档暴露、JSON 脱敏、密钥轮换、文件存储 |
+| [验证改动](docs/ci.md) | 单仓构建、外部服务回归、三仓联调与独立消费 |
 
-```bash
-# 单仓基础构建与静态契约检查（在 ycr-framework 目录）
-mvn -B -ntp clean verify
-scripts/check-module-boundaries.sh
-scripts/check-version-consistency.sh
-scripts/check-module-maturity.sh
-
-# 工作区三仓全量验证（在上级工作区根目录）
-scripts/ycr-workspace-verify.sh all
-
-# 已有平台 + Framework、Platform + Framework、Platform + Cloud。将路径替换为实际候选目录。
-YCR_CANDIDATE_REPO="$PWD/.local/candidates/1.0.0-rc1" scripts/ycr-workspace-verify.sh release
-```
+旧版资料仅供追溯。Boot 3.3 历史在 `archive/boot-3.3`，Boot 4.1 拆仓前快照为 `archive/boot-4.1-fat`。可在[里程碑 B 文档快照](https://github.com/ycr97/ycr-framework/tree/ef7c4b5d9ed3e6afa0652ae7116c78e5f76f89e8/docs)查阅清理前的文档，其中包含已移除模块和旧配置。

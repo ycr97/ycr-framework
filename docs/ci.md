@@ -1,24 +1,47 @@
-# Boot 4.1 M0 验证
+# 如何验证 Framework 变更
 
-M0 reactor 构建 Core、JSON、Validation、Context、Web、Data Core、Data MP、Security、Auth Sa-Token、Cache、Log、Trace、Storage 及其父 POM 和 BOM。兼容分支以 Java 21 编译。候选版本 `0.10.0-boot41-RC1` 对应本地 Git Tag `v0.10.0-boot41-RC1`，从干净的 Tag 构建。其它模块源码保留在仓库，后续独立评估兼容性。
+[接入入口](../README.md) · [Agent 契约](../AGENT_CONTRACT.md) · [GitHub Actions 工作流](../.github/workflows/ci.yml)
 
-## 本地验证
+## 单仓基础验证
 
-使用 JDK 21、Maven 和可运行 Docker Compose 的环境。运行命令前使 `JAVA_HOME` 指向 JDK 21。命令启动只绑定本机回环地址的 MySQL 8.4、Redis 7.4 和 LocalStack S3。每次验证使用独立 Compose 项目和临时数据库。
+使用 Java 21 和 Maven 3.9+，在 `ycr-framework` 根目录执行。以下检查对应 CI 的基础构建部分。需要在其他本地项目消费时，再用同一 Maven 仓执行 `mvn -B -ntp install`。
 
 ```bash
-./scripts/check-version-consistency.sh
-./scripts/check-module-boundaries.sh
-./scripts/check-module-maturity.sh
-./scripts/check-test-method-names.sh
-
-m0_run_dir="$(mktemp -d)"
-M0_EVIDENCE_DIR="$m0_run_dir/evidence" \
-  ./scripts/check-external-consumer.sh "-Dmaven.repo.local=$m0_run_dir/m2"
+(
+  set -e
+  ./scripts/check-version-consistency.sh
+  ./scripts/check-module-boundaries.sh
+  ./scripts/check-test-method-names.sh
+  ./scripts/check-module-maturity.sh
+  mvn -B -ntp clean verify
+  ./scripts/check-autoconfiguration-tests.sh
+  ./scripts/check-dependency-convergence.sh
+)
 ```
 
-脚本先将迁移后的框架装入指定 Maven 缓存，再将消费应用复制到独立目录构建。消费应用只导入 YCR BOM。测试验证真实 MySQL、Redis、S3 HTTP 以及模拟微信请求。脚本检查运行时依赖收敛和边界，再启动打包后的 JAR，确认 `/actuator/health` 为 `UP`。日志和运行时依赖树写入 `M0_EVIDENCE_DIR`。GitHub Actions 使用同一脚本，并归档证据。
+[版本脚本](../scripts/check-version-consistency.sh) 比对 [.mvn/maven.config](../.mvn/maven.config)、父 POM 和两个 BOM。非 SNAPSHOT 版本在本地已有对应 `v<revision>` 标签时，还要求 HEAD 等于标签提交且 `git status --porcelain` 为空。文档改动和未跟踪文件也会触发拒绝。复核历史版本应从对应标签的干净副本执行。后续提交即使只改文档，也要在发版前明确下一版本，不能移动旧标签。
 
-## 真实 COS
+## 需要外部服务的回归
 
-通过安全环境变量注入 `M0_S3_ENDPOINT`、`M0_S3_REGION`、`M0_S3_BUCKET`、`M0_S3_ACCESS_KEY`、`M0_S3_SECRET_KEY`。使用预建的独立私有测试桶。根据桶的寻址规则配置 `M0_S3_PATH_STYLE`。测试会写入一个临时对象，验证认证上传、读取、匿名访问被拒绝和删除。缺省路径使用 LocalStack，只验证 S3 客户端与 Storage 接口。
+基础构建成功不能证明下列用例已执行。按 [工作流](../.github/workflows/ci.yml) 对应作业依次准备依赖、执行测试和核验报告，测试类名单以该文件为准。
+
+| 范围 | 环境与选择条件 | 必查结果 |
+|---|---|---|
+| Redis 与 Sa-Token | 专用 Redis 7.4，`YCR_REDIS_INTEGRATION_TESTS=true`，`YCR_TEST_REDIS_ADDRESS=redis://127.0.0.1:6379` | 两个模块的 `*RedisIntegrationTest` 均实际运行，含会话与幂等场景 |
+| 租户与数据权限 | Docker 可用，`YCR_DIALECT_INTEGRATION_TESTS=true`，`YCR_TEST_DATABASE` 分别设为 `mysql` 和 `postgresql` | 两次分别核验 SQL 方言、定制拦截器、执行契约及真实授权代理的结果 |
+
+逐次保留本轮 Surefire XML，按作业调用 [报告检查脚本](../scripts/verify-surefire-reports.sh)。缺报告、漏选测试或跳过时不得记录为通过。不要用上一次或另一种方言的报告补数。
+
+## 三仓工作区与候选制品
+
+只有同时具备三个仓库以及父目录编排脚本时才执行以下命令。脚本在工作区根目录，单独克隆 Framework 不包含它。
+
+```bash
+# 在包含 ycr-framework、ycr-cloud、ycr-admin 的父目录执行
+bash scripts/ycr-workspace-verify.sh all
+
+# 另行验证已准备好的候选 Maven 仓，按实际位置替换路径
+YCR_CANDIDATE_REPO="$PWD/.local/candidates/1.0.0-rc1" bash scripts/ycr-workspace-verify.sh release
+```
+
+`all` 验证三仓当前源码联调。`release` 使用候选制品，覆盖 [三种 BOM 消费组合](../scripts/check-release-consumers.sh) 与 Admin 干净缓存消费。记录各仓提交、工作树差异、制品摘要和对应报告目录，分别给出结果。

@@ -1,62 +1,48 @@
-# Starter 生产级装配基线
+# 可选组件上线检查
 
-## 默认策略
+[模块与依赖](../README.md) · [配置速查](../AGENT_CONTRACT.md) · [身份与路由](security.md)
 
-- 无副作用能力可默认开启。
-- 修改 SQL、请求响应、认证授权、消息消费、外部中间件状态的能力默认关闭。
-- 引入 starter 不等于启用能力。
+| 引入的 Starter | 默认行为 | 部署前决定 |
+|---|---|---|
+| `ycr-starter-api-doc` | 文档默认开启 | 哪些环境允许暴露接口描述 |
+| `ycr-starter-json` | Jackson 3 序列化增强 | 对外字段类型与脱敏策略 |
+| `ycr-starter-encrypt` | 默认关闭 | 哪些字段加密、历史数据用哪把密钥读取 |
+| `ycr-starter-storage` | 默认关闭 | 文件存储位置、访问授权与容量限制 |
 
-当前须显式开启的能力包括数据权限、字段加密、幂等、验证码、XSS、限流、鉴权切面、租户、
-分布式 ID、RocketMQ、文件存储、CRUD 自动端点、CORS 和统一响应包装。完整清单见
-[自动配置矩阵](starter-autoconfiguration-matrix.md)。
+## 关闭接口文档
 
-## 自动装配测试矩阵
+生产环境显式设置 `ycr.api-doc.enabled=false`。框架同时关闭 SpringDoc 的 API 描述及 Swagger UI。[关闭态过滤器](../starters/ycr-starter-api-doc/src/main/java/com/ycr/framework/apidoc/filter/ApiDocDisabledFilter.java) 对下列默认路径返回 404。
 
-1. 默认配置
-2. `enabled=false`
-3. `enabled=true` + 完整配置
-4. `enabled=true` + 缺少关键配置
-5. 用户自定义 Bean 覆盖
+- `/doc.html`、`/swagger-ui.html` 和 `/swagger-ui/` 下的资源
+- `/v3/api-docs`、`/v3/api-docs.yaml` 和 `/v3/api-docs/` 下的分组文档
 
-新增或修改 AutoConfiguration 时，必须同步更新矩阵并通过：
+在应用直连地址和外部网关分别验证。自定义映射、静态副本和代理缓存需要单独检查。只验证首页打不开，无法证明接口描述已关闭。
 
-```bash
-scripts/check-autoconfiguration-tests.sh
-```
+## 区分展示脱敏与持久化加密
 
-该门禁同时校验所有自动配置均有测试、显式开启能力不存在 `matchIfMissing`，并实际执行全部
-`*AutoConfigurationTest`。副作用能力契约维护在
-`scripts/autoconfiguration-side-effect-contracts.tsv`。
+`@JsonMask` 作用于 Jackson 序列化。检查实际 HTTP 响应中的脱敏字段、大整数、日期和枚举，另行检查日志、导出与数据库中的值。不要依赖展示脱敏保护存储数据。
 
-## 测试命名
-
-- Java 测试方法统一使用 ASCII `lowerCamelCase`。
-- 推荐使用 `shouldDoSomethingWhenCondition` 表达行为与条件。
-- 中文场景说明使用 JUnit 5 `@DisplayName`，不进入 Java 标识符。
-- `scripts/check-test-method-names.sh` 会扫描全部测试源码；该检查已接入自动配置门禁。
-
-## 迁移
-
-升级后需显式配置需要的能力：
+启用 `ycr.encrypt.enabled=true` 前，按 [加密装配](../starters/ycr-starter-encrypt/src/main/java/com/ycr/framework/encrypt/autoconfigure/EncryptAutoConfiguration.java) 选择静态密钥、定制 `KeyProvider` 或替换 `EncryptHandler`。静态密钥按 UTF-8 计为 16、24 或 32 字节。`aes-key` 与 `keys` 互斥。下例演示轮换后的配置，密钥由部署环境提供。
 
 ```yaml
 ycr:
-  security:
-    enabled: true
-  tenant:
-    enabled: true
   encrypt:
     enabled: true
-  protect:
-    xss:
-      enabled: true
-  storage:
-    enabled: true
-  web:
-    cors:
-      enabled: true
-    response:
-      enabled: true
+    current-key-id: v2
+    keys:
+      v1: ${YCR_KEY_V1}
+      v2: ${YCR_KEY_V2}
 ```
 
-只开启应用实际使用且已完成依赖、密钥、规则和异常场景验证的能力。
+在需要加解密的字段和查询结果映射中显式配置 [EncryptTypeHandler](../starters/ycr-starter-encrypt/src/main/java/com/ycr/framework/encrypt/typehandler/EncryptTypeHandler.java)。切换写密钥不会改写存量密文。用旧样本验证读、用新样本验证写和回读。存在旧版 CBC 数据时显式指定 `ycr.encrypt.legacy-key-id`。在存量数据与所需备份均可恢复前保留旧密钥。
+
+## 选择文件存储
+
+启用 `ycr.storage.enabled=true`，按 [存储装配](../starters/ycr-starter-storage/src/main/java/com/ycr/framework/storage/autoconfigure/StorageAutoConfiguration.java) 选择后端。
+
+- `type: local` 时显式配置 `ycr.storage.local.path`，使用受控的持久化目录。多实例部署要确认其他实例能读取已上传的文件。
+- `type: s3` 时显式依赖 `software.amazon.awssdk:s3`，配置 `ycr.storage.s3` 下的 `bucket` 和对应 `region`。默认客户端要求 `access-key` 和 `secret-key`，兼容服务按需设置 `endpoint`。也可提供自定义 `S3Client`。
+
+`ycr.storage.max-file-size` 默认 100 MB，当前仅传给 [S3 实现](../starters/ycr-starter-storage/src/main/java/com/ycr/framework/storage/service/S3FileStorageService.java)。[本地实现](../starters/ycr-starter-storage/src/main/java/com/ycr/framework/storage/service/LocalFileStorageService.java) 直接复制输入流，应用需在上传入口限制大小，并覆盖绕过 HTTP 的直接调用。
+
+用实际存储验证上传、读取、删除和超限失败。下载接口需按当前用户与租户校验文件归属，避免把私有目录映射为公开静态资源。
